@@ -1,9 +1,9 @@
 {
   "name": "w-ffmpeg",
-  "version": "1.0.70",
+  "version": "1.0.71",
   "main": "dist/w-ffmpeg.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.86"
+    "wsemi": "^1.9.87"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.32"
