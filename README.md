@@ -8,8 +8,23 @@ A wrapper for ffmpeg.
 [![npm download](https://img.shields.io/npm/dm/w-ffmpeg.svg)](https://npmjs.org/package/w-ffmpeg) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-ffmpeg.svg)](https://www.jsdelivr.com/package/npm/w-ffmpeg)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-ffmpeg/global.html).
+## 定位
+包裝ffmpeg執行檔之影音轉換工具
+
+## 何時用 / 不適用
+- 適用:在Windows上以ffmpeg參數做影音轉檔、抽取音訊等
+- 適用:不另外安裝ffmpeg,首次使用時取得釘選版本並校驗(亦可用鏡像離線提供,見〈外部執行檔〉)
+- 不適用:非Windows平台
+- 不適用:下載網站之影音串流請用`w-dwload-dlp`;網頁播放音訊請用`w-howler`或`w-audioplayer-vue`
+
+## API 一覽
+<!-- wpt:api:start files=WFfmpeg.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WFfmpeg | args, [opt], [opt.cbStdout], [opt.cbStderr], [opt.timeout], [opt.codeCmd], [opt.mode] | 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統 |
+
+<!-- wpt:api:end -->
 
 ## Core
 > `w-ffmpeg` should run in `Windows`.
@@ -70,6 +85,18 @@ test()
 // done
 ```
 
+## 用法
+
+首次使用時下載`ffmpeg.exe`(須可連GitHub;離線見〈外部執行檔〉).取自`g.mjs`之精簡,`./input.mp4`改為實際之輸入檔:
+
+```alias
+import WFfmpeg from 'w-ffmpeg'
+
+//自input.mp4抽取音訊為output.mp3 (-y覆蓋既有檔, -vn去除視訊軌)
+await WFfmpeg(['-y', '-i', './input.mp4', '-vn', './output.mp3'])
+console.log('done')
+```
+
 ## 外部執行檔
 
 本套件執行時需要下列外部執行檔,不含於 npm 包:
@@ -103,3 +130,6 @@ test()
   ```
 - 取不到 `ffmpeg.exe` 時,`WFfmpeg` 以字串 reject(維持既有型態),內容為 `[錯誤碼] 說明`(如 `[E_OFFLINE_MISSING]`、`[E_HASH_MISMATCH]`);離線缺檔(`E_OFFLINE_MISSING`)之字串只含檔名與固定說明(離線準備請呼叫 `ensureBins()` 並讀 `err.missing[]` 取得放置位置),不帶路徑與 sha256.`WFfmpeg.ensureBins()` 則 reject 帶 `code` 與 `missing` 之 Error.
 - 舊的 `w-ffmpeg/src/autoDownloadFiles.mjs` 保留為相容用之薄包裝(`@deprecated`,改用 `ensureBins`);`ffmpeg.exe` 不再位於 `src/`,依舊路徑查找者請改用 `WFfmpeg.ensureBins()` 取得路徑.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-ffmpeg/global.html).

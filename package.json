@@ -1,12 +1,13 @@
 {
   "name": "w-ffmpeg",
-  "version": "1.0.81",
+  "version": "1.0.82",
+  "description": "包裝ffmpeg執行檔之影音轉換工具",
   "main": "dist/w-ffmpeg.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -21,7 +22,11 @@
     "tool",
     "ffmpeg",
     "windows",
-    "nodejs"
+    "nodejs",
+    "影音轉換",
+    "video",
+    "audio",
+    "轉檔"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"
