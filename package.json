@@ -1,10 +1,10 @@
 {
   "name": "w-ffmpeg",
-  "version": "1.0.84",
+  "version": "1.0.85",
   "description": "包裝ffmpeg執行檔之影音轉換工具",
   "main": "dist/w-ffmpeg.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.109"
+    "wsemi": "^1.9.110"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
