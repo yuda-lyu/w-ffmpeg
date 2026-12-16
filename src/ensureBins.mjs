@@ -12,7 +12,7 @@ let pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
  * 規格: 外部執行檔之存放下載校驗與離線(制式規格)§6; 實作為wsemi之fsEnsureBins, 本套件不另寫下載、快取、鏡像、校驗、組合與解壓
  * 環境變數: W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE, 見README〈外部執行檔〉
  *
- * @param {Object} [opt={}] 輸入設定物件, 交wsemi之fsEnsureBins(names、cacheDir、mirror、offline、onProgress等), pkgRoot固定為本套件根
+ * @param {Object} [opt={}] 輸入設定物件, 交wsemi之fsEnsureBins(names、cacheDir、mirror、offline、onProgress等), pkgRoot固定為本套件根; undefined或null視為未給, 給了而非一般物件或無法讀取者reject帶code為E_ARG之Error
  * @returns {Promise} 回傳Promise，resolve回傳{ [檔名]: 絕對路徑 }，reject回傳帶code之Error(E_OFFLINE_MISSING、E_HASH_MISMATCH、E_EXTRACT等)
  * @example
  * import ensureBins from 'w-ffmpeg/src/ensureBins.mjs'
@@ -33,10 +33,8 @@ let pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
  */
 function ensureBins(opt = {}) {
 
-    //floatingManifestUrl會改變清單之信任錨, 不轉傳使用者之值(釘選模式不使用)
-    let { floatingManifestUrl, ...o } = opt || {} // eslint-disable-line no-unused-vars
-
-    return fsEnsureBins('bin/manifest.json', { ...o, pkgRoot })
+    //opt原樣交callerOpt, 由wsemi統一檢測與取鍵(pkgRoot、floatingManifestUrl等會改變套件根或清單信任錨者不採用)
+    return fsEnsureBins('bin/manifest.json', { pkgRoot, callerOpt: opt })
 }
 
 

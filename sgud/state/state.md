@@ -18,4 +18,5 @@
 - npm 包檢查(2026-11-02,pk-ffmpeg):`test/unit-binManifest.test.mjs` 之打包兩案已依 dspec〈自有套件之npm發布範圍〉原則 2〈套件測試之 npm 包檢查〉①②改口徑(不入包只列執行檔/壓縮檔、`bin/` 除清單、`src/ffmpeg*`、`CLAUDE*.md`、`tmp/`、`test/_tmp/`、`.env`;`sgud/`、`test/tools/` 等隨包並以斷言守住;本套件原無大小上限,未新增);`.npmignore` 已改為首段抄 `.gitignore`＋第 1 條排除項加註.包內 68 檔、`sgud/` 3 檔、執行期 `src`+`dist`+`bin` 264,540 位元組.規則: R-BIN-EXE-01 規則 2、2a.
 - 離線缺檔訊息(2026-11-18,wsemi 1.9.64 V20 連動,eb1):`E_OFFLINE_MISSING` 之訊息只列檔名與準備方法,sha256、大小、`cachePath`、`mirrorPath`、分割檔位置改由 `err.missing[]` 讀取;`api-ensureBins` 之 T6 等案改驗結構欄位(全套 37 案綠),`WFfmpeg` 之字串 reject 改為檔名＋固定說明(不改字串型態),README〈外部執行檔〉已補 `err.missing[]` 範例.
 - 待辦: 主控發布新版(含 `dist` 重建);舊版淘汰後移除 `src/ffmpeg.zip.001`~`.005`(另案);下游 w-dwload-dlp 之測試 `test/unit-ensureDlpExe.test.mjs` 以假檔放在 `node_modules/w-ffmpeg/src/ffmpeg.exe`,升版後依舊路徑查找者須改用 `WFfmpeg.ensureBins()`(由主控連動時通報).
+- 現況(2026-12-15,wsemi 1.9.114;未發布): `src/ensureBins.mjs` 只把使用端之 `opt` 以 `callerOpt` 交給 wsemi `fsEnsureBins`,由 wsemi 一處檢測(非一般物件或不可讀即以 `E_ARG` 拒收,只取自有屬性、每鍵讀一次,不收 `pkgRoot`、`floatingManifestUrl`),本套件不自行解構.測試 `test/unit-ensureBinsOpt.test.mjs`(4 案).
 - 已知限制: 見 R-BIN-EXE-01〈已知限制〉.
