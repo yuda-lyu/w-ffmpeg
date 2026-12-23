@@ -1,13 +1,13 @@
 {
   "name": "w-ffmpeg",
-  "version": "1.0.93",
+  "version": "1.0.94",
   "description": "包裝ffmpeg執行檔之影音轉換工具",
   "main": "dist/w-ffmpeg.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.120"
+    "wsemi": "^1.9.124"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.41"
+    "w-package-tools": "^1.1.42"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
