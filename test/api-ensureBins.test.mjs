@@ -573,9 +573,9 @@ describe(`entries without an injectable fetch`, function() {
         assert.strict.deepStrictEqual(eb.missing.map((v) => [v.name, v.sha256, v.size, v.cachePath]), [[name, sha256, entry.extract.size, cachePath]])
         assert.strict.deepStrictEqual(netCalls, [])
 
-        //既有之輸入檢核訊息不變
+        //args無效者先於取得執行檔而reject(R-INPUT-01), 不是缺檔之訊息
         let e2 = await WFfmpeg(123).catch((e) => e)
-        assert.strict.equal(e2, 'args is not an effective array or string')
+        assert.strict.equal(e2, 'invalid args: must be a non-empty array or a non-empty string')
     })
 
 })

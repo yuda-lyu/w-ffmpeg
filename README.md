@@ -22,7 +22,7 @@ A wrapper for ffmpeg.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WFfmpeg | args, [opt], [opt.cbStdout], [opt.cbStderr], [opt.timeout], [opt.codeCmd], [opt.mode] | 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統 |
+| WFfmpeg | args, [opt], [opt.cbStdout], [opt.cbStderr], [opt.timeout], [opt.codeCmd], [opt.mode], [opt.debug], [opt.funLog] | 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統 |
 
 <!-- wpt:api:end -->
 
@@ -46,13 +46,13 @@ import WFfmpeg from 'w-ffmpeg/src/WFfmpeg.mjs'
 
 async function test() {
 
-    //fpIn, 輸入視訊檔
-    let fpIn = './test/aigen.mp4'
+    //fpIn, 輸入視訊檔, 改為自己的檔案
+    let fpIn = './input.mp4'
 
     //fpOut, 輸出音訊檔
-    let fpOut = './test/aigen.mp3'
+    let fpOut = './output.mp3'
 
-    //args, 自aigen.mp4提取音訊輸出為aigen.mp3 (-y覆蓋既有檔, -vn去除視訊軌)
+    //args, 自input.mp4提取音訊輸出為output.mp3 (-y覆蓋既有檔, -vn去除視訊軌)
     let args = ['-y', '-i', fpIn, '-vn', fpOut]
 
     //cbStdout
@@ -68,12 +68,9 @@ async function test() {
     //WFfmpeg
     await WFfmpeg(args, { cbStdout, cbStderr })
 
-    //len
+    //len, 輸出檔之位元組數, 依輸入檔而異
     let len = fs.statSync(fpOut).size
     console.log('len', len)
-
-    //unlinkSync
-    fs.unlinkSync(fpOut)
 
     console.log('done')
 }
@@ -96,6 +93,26 @@ import WFfmpeg from 'w-ffmpeg'
 await WFfmpeg(['-y', '-i', './input.mp4', '-vn', './output.mp3'])
 console.log('done')
 ```
+
+- 輸出檔可能已存在時,`args` 給 `-y`(覆寫)或 `-n`(保留既有檔,不轉檔,仍為 resolve).兩者皆未給而輸出檔已存在者不寫檔,以 `the output file already exists and was not written: …` reject.有多個輸出檔,或 `-loglevel` 給 `quiet`、`panic` 者,請一律明給其一.
+- `args` 為陣列時一個元素為一個參數,元素為字串或有限數字.不含 `-stdin`、`-nostdin` 者自動於最前面加上 `-nostdin`,ffmpeg 不會停下來等待回答.
+- `args` 為字串時不會拆成多個參數,只有一個參數時才適用(如 `'-version'`).含空白之字串須明給 `opt.mode` 為 `'exec'`,視為自組之命令列而原樣執行,不自動加 `-nostdin`,故須自行給 `-y`、`-n` 或 `-nostdin`.
+- `opt.mode` 預設為 `'spawn'`.`'exec'` 經由命令直譯器執行,引數含特殊字元者用預設之 `'spawn'`.`'exec'` 與 `'execFile'` 有輸出上限,stdout 或 stderr 任一超過 1 MB 時 ffmpeg 會被中止而 reject,長時間轉檔用預設之 `'spawn'`.
+- `opt.timeout`(毫秒)只計 ffmpeg 之執行.首次取得 `ffmpeg.exe`(下載、校驗、解壓)另有自己之時限,可先呼叫 `WFfmpeg.ensureBins()` 完成.
+- `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode` 無效者輸出警告(`opt.funLog` 可換輸出函數).
+
+## Breaking changes
+
+晚於 1.0.96 之版本:
+
+| 項目 | 改前 | 改後 | 使用端怎麼改 |
+| --- | --- | --- | --- |
+| 輸出檔已存在,而未給 `-y` 與 `-n` | ffmpeg 停下來等待回答,未給 `opt.timeout` 者不會結束 | 不寫檔,以 `the output file already exists and was not written: …` reject | 要覆寫者給 `-y`,要保留既有檔者給 `-n` |
+| 陣列之 `args` 不含 `-stdin`、`-nostdin` | 原樣執行 | 最前面加上 `-nostdin`,輸出文字少 `Press [q] to stop, [?] for help` 一列,輸出檔不變 | 以該列判讀者改看其他列,或明給 `-stdin` |
+| 含空白之字串 `args`,而未給 `opt.mode` 為 `'exec'` | 整個字串成為一個引數,由 ffmpeg 回報失敗 | 立即以 `invalid args: must be an array …` reject | 改用陣列,或明給 `opt.mode` 為 `'exec'` |
+| 無效之 `args` | 訊息為 `args is not an effective array or string`,部分情形於取得執行檔後才失敗 | 一律於取得執行檔前 reject,訊息為 `invalid args: must be …` 或 `invalid args[索引]: must …` | 以訊息判斷者改比對開頭之 `invalid args` |
+| `opt` 之讀取 | 亦採用繼承之屬性與非一般物件(類別實例、陣列等)之屬性;讀取時拋錯者以該錯誤 reject | 只讀一般物件之自有屬性;無法讀取之鍵用預設 | 改傳一般物件,如 `{ timeout: cfg.timeout }` |
+| 呼叫後才改動 `args`、`opt` | 可能影響該次執行 | 不影響,以呼叫當下者為準 | 呼叫前即備妥 |
 
 ## 外部執行檔
 
