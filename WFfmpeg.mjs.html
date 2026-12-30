@@ -78,8 +78,20 @@ function isWindows() {
 }
 
 
-//readArgs, 檢測args並取副本, 回傳{ msg, args }: msg為空字串代表有效, 此時args為副本(陣列之各元素皆為字串)或原字串; 每個元素只讀一次, 檢測之值即使用之值
+//isLengthOk, 已讀得之args.length(n)可否作為走訪之長度: 須為合法之陣列長度(0~2^32-1之整數), 且不小於自有可列舉索引鍵所示(判準同wsemi execProcess)
+//真陣列恆成立, 不成立者為代理物件回報不實之length(少報會少傳引數); 只比對既有之鍵, 不依n走訪
+function isLengthOk(args, n) {
+    let nMax = 4294967295
+    if (!Number.isInteger(n) || n &lt; 0 || n > nMax) {
+        return false
+    }
+    return !Object.keys(args).some((k) => Number(k) >= n &amp;&amp; Number(k) &lt; nMax &amp;&amp; /^(?:0|[1-9]\d*)$/.test(k))
+}
+
+
+//readArgs, 檢測args並取副本, 回傳{ msg, args }: msg為空字串代表有效, 此時args為副本(陣列之各元素皆為字串)或原字串; length與每個元素只讀一次, 檢測之值即使用之值
 //字串不經拆解: spawn與execFile不經shell, 整個字串會成為一個引數, 故含空白者須明給mode為exec
+//陣列之元素含換行者, 命令直譯器無法於引數內表示, 故mode為exec時不收
 function readArgs(args, mode) {
     if (typeof args === 'string' &amp;&amp; args !== '') {
         if (args.includes('\0')) {
@@ -92,7 +104,13 @@ function readArgs(args, mode) {
     }
     let list = []
     try {
-        let n = Array.isArray(args) ? args.length : 0
+        if (!Array.isArray(args)) {
+            return { msg: MSG_ARGS }
+        }
+        let n = args.length
+        if (!isLengthOk(args, n)) {
+            return { msg: MSG_ARGS }
+        }
         for (let i = 0; i &lt; n; i++) {
             let v = args[i]
             if (typeof v === 'number' &amp;&amp; Number.isFinite(v)) {
@@ -103,6 +121,9 @@ function readArgs(args, mode) {
             }
             if (v.includes('\0')) {
                 return { msg: `invalid args[${i}]: must not contain a NUL character` }
+            }
+            if (mode === 'exec' &amp;&amp; /[\r\n]/.test(v)) {
+                return { msg: `invalid args[${i}]: must not contain a line break in exec mode` }
             }
             list.push(v)
         }
@@ -117,10 +138,44 @@ function readArgs(args, mode) {
 }
 
 
-//hasExistsMsg, ffmpeg之輸出是否含「輸出檔已存在而結束」之訊息(自成一列, loglevel帶level旗標時列首另有[fatal])
-//此時ffmpeg之離開碼為0而沒有寫檔; 其後可能還有其他列(verbose以上), 故不限末列
+//splitCmd, 把自組之命令列拆成各引數, 只供判定有無某旗標: 雙引號內之空白不分隔, 引號不計入引數; 引號前之反斜線每兩個為一個, 餘一個者該引號為字元本身
+//引號不成對者, 自該引號至結尾皆屬同一引數(與程式實際收到者相同); 不處理命令直譯器之解讀(^、%名稱%、&amp;等)
+function splitCmd(cmd) {
+    let args = []
+    let arg = null //null代表目前不在任何引數內
+    let bQuote = false
+    for (let [text, slashes] of cmd.matchAll(/(\\*)"|\\+|\s|[^\\"\s]+/g)) {
+        if (slashes !== undefined) { //引號與其前之反斜線
+            arg = `${arg ?? ''}${'\\'.repeat(Math.floor(slashes.length / 2))}`
+            if (slashes.length % 2 === 1) {
+                arg += '"'
+            }
+            else {
+                bQuote = !bQuote
+            }
+        }
+        else if (bQuote || !/\s/.test(text)) {
+            arg = `${arg ?? ''}${text}`
+        }
+        else if (arg !== null) { //引號外之空白, 前一引數結束
+            args.push(arg)
+            arg = null
+        }
+    }
+    if (arg !== null) {
+        args.push(arg)
+    }
+    return args
+}
+
+
+//hasExistsMsg, ffmpeg之輸出是否含「輸出檔已存在而未寫入」之訊息, 此時離開碼為0; 有兩種, loglevel帶level旗標時另有[fatal]:
+//  不詢問者(有-nostdin)自成一列: File '…' already exists. Exiting.
+//  詢問者(沒有-nostdin): File '…' already exists. Overwrite? [y/N] 之後接 Not overwriting - exiting; loglevel為quiet、panic時只有問句而沒有其後之文字
+//    子程序之stdin於啟動後即關閉, 故一律得不到回答而不寫檔; 命令列自行導入標準輸入而回答y者, 其後為其他文字, 不算
+//其後可能還有其他列, 故不限末列
 function hasExistsMsg(msg) {
-    return /^(?:\[fatal\] )?File '.*' already exists\. Exiting\.\r?$/m.test(msg)
+    return /^(?:\[fatal\] )?File '.*' already exists\. (?:Exiting\.$|Overwrite\? \[y\/N\] (?:(?:\[fatal\] )?Not overwriting - exiting$|(?![\s\S])))/m.test(msg)
 }
 
 
@@ -176,16 +231,16 @@ function rejectOfBins(err) {
  *
  * args與opt皆於呼叫當下檢測並取副本，之後改動原陣列或原物件不影響本次執行；args無效時立即reject，不會取得ffmpeg.exe
  *
- * @param {Array|String} args 輸入ffmpeg參數，為非空陣列(例如['-y','-i','./input.mp4','./output.avi']，一個元素為一個參數，元素須為字串或有限數字)或非空字串；陣列不含-stdin與-nostdin者，自動於最前面加上-nostdin。字串不會拆成多個參數，只有一個參數(例如'-version')時才適用；含空白之字串須給opt.mode為'exec'，視為自組之命令列而原樣執行，不自動加-nostdin，輸出檔可能已存在者須自行給-y、-n或-nostdin，否則會一直等待回答
+ * @param {Array|String} args 輸入ffmpeg參數，為非空陣列(例如['-y','-i','./input.mp4','./output.avi']，一個元素為一個參數，元素須為字串或有限數字)或非空字串；陣列不含-stdin與-nostdin者，自動於最前面加上-nostdin；opt.mode為'exec'時元素不可含換行。字串不會拆成多個參數，只有一個參數(例如'-version')時才適用；含空白之字串須給opt.mode為'exec'，視為自組之命令列而原樣執行，不自動加-nostdin。有無-y、-n、-stdin、-nostdin以整個參數判定，雙引號內之文字為該參數之一部分，不算給了旗標。loglevel為quiet或panic而有-nostdin(陣列者自動加上)時ffmpeg沒有任何輸出，只有陣列能判定輸出檔已存在而未寫入，字串者會resolve空字串，須自行給-y或-n
  * @param {Object} [opt={}] 輸入設定物件，只讀取一般物件之自有屬性，各鍵給了而無效或無法讀取時用預設，預設{}
  * @param {Function} [opt.cbStdout=null] 輸入回調stdout函數，預設null
  * @param {Function} [opt.cbStderr=null] 輸入回調stderr函數，預設null
- * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，只計ffmpeg之執行時間，不含首次取得ffmpeg.exe(下載與解壓，另有自己之時限)，預設null表示不限制
- * @param {String} [opt.codeCmd] 輸入讀回程序stdout與stderr回應的解碼字串，預設由execProcess決定
+ * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，只計ffmpeg之執行時間，不含首次取得ffmpeg.exe(下載與解壓，另有自己之時限)，須大於0且不大於2147483647(約24.8天)，超出者視為無效而不限制，預設null表示不限制
+ * @param {String} [opt.codeCmd] 輸入讀回程序stdout與stderr回應的解碼字串，空字串視為未給，預設由execProcess決定
  * @param {String} [opt.mode='spawn'] 輸入子程序執行模式字串，可選'spawn'、'exec'、'execFile'。'exec'經由命令直譯器執行，參數含特殊字元者請用預設之'spawn'；'exec'與'execFile'有輸出上限，stdout或stderr任一超過1MB時ffmpeg會被中止而reject，長時間轉檔請用預設之'spawn'，預設'spawn'
- * @param {Boolean} [opt.debug=false] 輸入是否於opt之timeout、codeCmd、mode無效而改用預設時輸出警告，須為true才生效，警告不含傳入之值，同一行程同一鍵只警告一次，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt之timeout、codeCmd、mode無效而改用預設時輸出警告，須為true才生效，警告不含傳入之值，同一行程同一鍵只警告一次；timeout、codeCmd無法讀取(讀取時拋錯)者視為未給而不警告，mode無法讀取者亦警告，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅opt.debug為true時有用，未給則用console.warn，預設null
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串)：args無效時為`invalid args: must be …`或`invalid args[索引]: must be …`；輸出檔已存在而未給-y與-n時為`the output file already exists and was not written: …`；取不到ffmpeg.exe時為`[錯誤碼] 說明`，錯誤碼如E_OFFLINE_MISSING、E_HASH_MISMATCH，離線缺檔時說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WFfmpeg.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；ffmpeg執行失敗時為`code[離開碼]:\n訊息`，逾時為`timeout[毫秒ms]:\n訊息`
+ * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串)：args無效時為`invalid args: must …`或`invalid args[索引]: must …`；輸出檔已存在而未給-y與-n時為`the output file already exists and was not written: …`；取不到ffmpeg.exe時為`[錯誤碼] 說明`，錯誤碼如E_OFFLINE_MISSING、E_HASH_MISMATCH，離線缺檔時說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WFfmpeg.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；ffmpeg執行失敗時為`code[離開碼]:\n訊息`，逾時為`timeout[毫秒ms]:\n訊息`
  * @example
  * import WFfmpeg from './src/WFfmpeg.mjs'
  *
@@ -238,9 +293,11 @@ async function WFfmpeg(args, opt = {}) {
         return Promise.reject(ra.msg)
     }
 
-    //argsExec, 陣列且未指定stdin之處理方式者加上-nostdin: 子程序之stdin沒有人會寫入也不關閉, ffmpeg若停下來詢問是否覆寫即永不結束
+    //tokens, 各引數, 供判定有無旗標; 字串於exec為命令列, 於其他模式整個為一個引數
     let isArr = Array.isArray(ra.args)
-    let tokens = isArr ? ra.args : ra.args.split(/\s+/)
+    let tokens = isArr ? ra.args : (mode === 'exec' ? splitCmd(ra.args) : [ra.args])
+
+    //argsExec, 陣列且未指定stdin之處理方式者加上-nostdin: 子程序沒有人回答, 不使ffmpeg詢問是否覆寫
     let argsExec = ra.args
     if (isArr &amp;&amp; !tokens.includes('-stdin') &amp;&amp; !tokens.includes('-nostdin')) {
         argsExec = ['-nostdin', ...ra.args]
@@ -298,7 +355,7 @@ export default WFfmpeg
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 05:40:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 06:28:46 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
