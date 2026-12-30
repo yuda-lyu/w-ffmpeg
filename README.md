@@ -94,14 +94,25 @@ await WFfmpeg(['-y', '-i', './input.mp4', '-vn', './output.mp3'])
 console.log('done')
 ```
 
-- 輸出檔可能已存在時,`args` 給 `-y`(覆寫)或 `-n`(保留既有檔,不轉檔,仍為 resolve).兩者皆未給而輸出檔已存在者不寫檔,以 `the output file already exists and was not written: …` reject.有多個輸出檔,或 `-loglevel` 給 `quiet`、`panic` 者,請一律明給其一.
-- `args` 為陣列時一個元素為一個參數,元素為字串或有限數字.不含 `-stdin`、`-nostdin` 者自動於最前面加上 `-nostdin`,ffmpeg 不會停下來等待回答.
-- `args` 為字串時不會拆成多個參數,只有一個參數時才適用(如 `'-version'`).含空白之字串須明給 `opt.mode` 為 `'exec'`,視為自組之命令列而原樣執行,不自動加 `-nostdin`,故須自行給 `-y`、`-n` 或 `-nostdin`.
+- 輸出檔可能已存在時,`args` 給 `-y`(覆寫)或 `-n`(保留既有檔,不轉檔,仍為 resolve).兩者皆未給而輸出檔已存在者不寫檔,以 `the output file already exists and was not written: …` reject.有多個輸出檔,或 `-loglevel` 給 `quiet`、`panic` 者,請一律明給其一:`quiet`、`panic` 而有 `-nostdin`(陣列者自動加上)時 ffmpeg 沒有任何輸出,`args` 為字串者不判定是否寫入,為陣列者只看末個參數(輸出檔不在末個者看不出),皆可能未寫檔而 resolve 空字串.
+- `args` 為陣列時一個元素為一個參數,元素為字串或有限數字;`opt.mode` 為 `'exec'` 時元素不可含換行.不含 `-stdin`、`-nostdin` 者自動於最前面加上 `-nostdin`,ffmpeg 不會停下來等待回答.
+- `args` 為字串時不會拆成多個參數,只有一個參數時才適用(如 `'-version'`).含空白之字串須明給 `opt.mode` 為 `'exec'`,視為自組之命令列而原樣執行,不自動加 `-nostdin`.
+- 有沒有給 `-y`、`-n`、`-stdin`、`-nostdin`,以整個參數判定.命令列之雙引號內之文字是該參數之一部分,`-i "my -y clip.mp4"` 不算給了 `-y`;整個參數以引號包住者(`"-y"`)算.選項之值恰為這些文字時(例如檔名就叫 `-y`)會被當成旗標,檔名請寫成 `./-y`.
 - `opt.mode` 預設為 `'spawn'`.`'exec'` 經由命令直譯器執行,引數含特殊字元者用預設之 `'spawn'`.`'exec'` 與 `'execFile'` 有輸出上限,stdout 或 stderr 任一超過 1 MB 時 ffmpeg 會被中止而 reject,長時間轉檔用預設之 `'spawn'`.
-- `opt.timeout`(毫秒)只計 ffmpeg 之執行.首次取得 `ffmpeg.exe`(下載、校驗、解壓)另有自己之時限,可先呼叫 `WFfmpeg.ensureBins()` 完成.
-- `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode` 無效者輸出警告(`opt.funLog` 可換輸出函數).
+- `opt.timeout`(毫秒)須大於 0 且不大於 2147483647(約 24.8 天),超出者視為無效而不限制.只計 ffmpeg 之執行.首次取得 `ffmpeg.exe`(下載、校驗、解壓)另有自己之時限,可先呼叫 `WFfmpeg.ensureBins()` 完成.
+- `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode` 無效者輸出警告(`opt.funLog` 可換輸出函數).讀取時拋錯之 `timeout`、`codeCmd` 視為未給,不警告;`mode` 者警告.`codeCmd` 為空字串視為未給.
 
 ## Breaking changes
+
+晚於 1.0.97 之版本:
+
+| 項目 | 改前 | 改後 | 使用端怎麼改 |
+| --- | --- | --- | --- |
+| 字串 `args`(`opt.mode` 為 `'exec'`)之引號內有 `-y` 或 `-n` 字樣,如 `-i "my -y clip.mp4"` | 當成給了該旗標,輸出檔已存在而未寫入者仍 resolve | 不算給了旗標,輸出檔已存在而未寫入者以 `the output file already exists and was not written: …` reject | 要覆寫或保留既有檔者,另外給 `-y` 或 `-n` |
+| 不含 `-nostdin` 之字串 `args`(`opt.mode` 為 `'exec'`),或含 `-stdin` 之陣列,未給 `-y` 與 `-n` 而輸出檔已存在 | 不寫檔;依 wsemi 之版本為 resolve,或停下來等待回答 | 不寫檔,以 `the output file already exists and was not written: …` reject | 要覆寫者給 `-y`,要保留既有檔者給 `-n` |
+| 字串 `args`(`opt.mode` 為 `'exec'`)中以引號包住之 `"-y"`、`"-n"` | 不算給了旗標,`"-n"` 而輸出檔已存在者 reject | 算給了旗標,`"-n"` 而輸出檔已存在者 resolve | 不需改動 |
+| 陣列之 `args` 而 `opt.mode` 為 `'exec'`,元素含換行 | 取得執行檔後才以 `invalid args[索引]: …` reject,索引含自動加上之 `-nostdin` | 取得執行檔前以 `invalid args[索引]: must not contain a line break in exec mode` reject,索引為所給陣列者 | 改用預設之 `opt.mode` |
+| `args` 為回報不實 `length` 之代理物件 | 依其回報之長度取用,少報者少傳參數 | 以 `invalid args: must be a non-empty array or a non-empty string` reject | 改傳一般陣列 |
 
 晚於 1.0.96 之版本:
 
@@ -126,7 +137,7 @@ console.log('done')
 - 環境變數:
   - `W_BIN_CACHE=<資料夾>`:快取改放 `<資料夾>/w-ffmpeg/`(套件所在之 `node_modules` 唯讀時使用,多套件可共用同一資料夾).
   - `W_BIN_MIRROR=<資料夾或 http(s) 網址>`:內網鏡像,先找鏡像再連 GitHub;結構為 `<鏡像>/w-ffmpeg/<sha256>/<檔名>`(最終檔 `ffmpeg.exe` 或各分割檔 `ffmpeg.zip.001`~`.005` 皆可).鏡像之檔同樣以清單校驗,不符即不用.
-  - `W_BIN_OFFLINE=1`:不連網,只用快取與鏡像;缺檔時 reject 帶 `code === 'E_OFFLINE_MISSING'` 之錯誤,其訊息只列缺哪個檔(檔名)與準備方法,不帶路徑與 sha256;缺檔之 sha256、大小、應放之位置(`cachePath` 為快取內之完整路徑,有設鏡像時另有 `mirrorPath`)、各分割檔之位置與來源網址在錯誤物件之 `err.missing[]`(見下).
+  - `W_BIN_OFFLINE=1`:不連 GitHub,只用快取與鏡像(鏡像為網址時仍會連到該鏡像);缺檔時 reject 帶 `code === 'E_OFFLINE_MISSING'` 之錯誤,其訊息只列缺哪個檔(檔名)與準備方法,不帶路徑與 sha256;缺檔之 sha256、大小、應放之位置(`cachePath` 為快取內之完整路徑,有設鏡像時另有 `mirrorPath`)、各分割檔之位置與來源網址在錯誤物件之 `err.missing[]`(見下).
 - 離線部署:
   1. 在可連網之電腦設 `W_BIN_CACHE=<空資料夾>`,呼叫 `WFfmpeg.ensureBins()` 一次(或使用到 `WFfmpeg` 一次).
   2. 把該資料夾整個帶到內網電腦,設 `W_BIN_MIRROR=<該資料夾>`(全離線時另設 `W_BIN_OFFLINE=1`).

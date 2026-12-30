@@ -146,14 +146,16 @@ describe('WFfmpeg (pending on other systems: ffmpeg.exe only runs on Windows)', 
 
     //runOnExisting, 對已存在之輸出檔執行, 回傳落定結果與檔案內容是否仍為原內容; timeout只作防懸置, 落定須早於5秒
     let nOut = 0
-    let runOnExisting = async (head, { name = 'out.mp3', exist = true } = {}) => {
+    //  cmd為true者改以命令列字串執行(mode為exec), 不自動加-nostdin
+    let runOnExisting = async (head, { name = 'out.mp3', exist = true, cmd = false } = {}) => {
         nOut += 1
         let fpOut = path.join(fdt, `${nOut}-${name}`)
         if (exist) {
             fs.writeFileSync(fpOut, 'OLD')
         }
         let t = Date.now()
-        let r = await WFfmpeg([...head, '-i', fpIn, '-vn', fpOut], { timeout: 20000 })
+        let args = [...head, '-i', fpIn, '-vn', fpOut]
+        let r = await WFfmpeg(cmd ? args.map((v) => `"${v}"`).join(' ') : args, { timeout: 20000, mode: cmd ? 'exec' : 'spawn' })
             .then((v) => ({ state: 'resolve', msg: v }), (v) => ({ state: 'reject', msg: v }))
         let ms = Date.now() - t
         assert.equal(ms < 5000, true, `${ms} ms`)
@@ -191,6 +193,25 @@ describe('WFfmpeg (pending on other systems: ffmpeg.exe only runs on Windows)', 
         assert.deepEqual(r, { state: 'resolve', msg: '', written: true, kept: false })
         r = await runOnExisting(['-v', 'quiet', '-n'])
         assert.deepEqual(r, { state: 'resolve', msg: '', written: false, kept: true })
+    })
+
+    it('should tell that nothing was written when ffmpeg is allowed to ask: a command line without -nostdin, and an array with -stdin (R-EXISTS-01)', async function() {
+        for (let level of ['quiet', 'panic', 'fatal', 'level+error', 'verbose']) {
+            for (let [head, opt] of [[['-v', level], { cmd: true }], [['-stdin', '-v', level], {}]]) {
+                let r = await runOnExisting(head, opt)
+                assert.deepEqual(r, { state: 'reject', msg: MSG_EXISTS, written: false, kept: true }, `${level} ${head[0]}`)
+            }
+        }
+
+        //對照: 輸出檔原不存在者, 與給-y、-n者
+        for (let [head, opt, expected] of [
+            [[], { exist: false }, ['resolve', true, false]],
+            [['-y'], {}, ['resolve', true, false]],
+            [['-n'], {}, ['resolve', false, true]],
+        ]) {
+            let r = await runOnExisting(head, { cmd: true, ...opt })
+            assert.deepEqual([r.state, r.written, r.kept], expected, head.join(' '))
+        }
     })
 
     it('should take a string as one argument, and as a command line only with mode exec (R-INPUT-01)', async function() {

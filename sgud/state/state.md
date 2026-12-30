@@ -8,9 +8,11 @@
 
 - 現況: 已實作(僅 Windows):`src/WFfmpeg.mjs` 把參數交由 `ffmpeg.exe` 執行(`execProcess`),可回調 stdout/stderr、逾時、解碼與執行模式.UMD `dist/w-ffmpeg.umd.js` 為 `module.exports = 函數`.
 - 晚於 1.0.96 起: `args` 與 `opt` 於呼叫當下檢測並取副本,無效之 `args` 於取得執行檔前以固定訊息 reject(R-INPUT-01);陣列引數自動加 `-nostdin`,輸出檔已存在而未給 `-y`、`-n` 者以固定訊息 reject(R-EXISTS-01).
+- 晚於 1.0.97 起(fa1926,2026-12-31): 命令列字串之旗標以整個引數判定(引號內之 `-y` 不算);回報不實 `length` 之代理物件、`exec` 模式之元素含換行者,於取得執行檔前 reject;依賴 wsemi `^1.9.132`.主控驗收時補:准許 ffmpeg 詢問者(字串而沒有 `-nostdin`、陣列而有 `-stdin`),輸出檔已存在亦以固定訊息 reject.
+- 驗證(fa1926 與主控驗收,2026-12-31): `npm test` 62 passing(含真實 ffmpeg);准許詢問之兩種給法於 5 種 loglevel 以真實 ffmpeg 核對,改前兩案紅;`unit-WFfmpegInput` 對改前之 `src` 2 案紅;逐項改回 7 項皆轉紅;新舊對拍一般輸入 5,378 筆 0 不同;mutcheck 85 項,殺 81(含補案後 5)、等價 4.
 - 規則: `sgud/rule/rulebook.md` R-INPUT-01、R-EXISTS-01.
-- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg,經本機鏡像離線取得,不連外網;非 Windows 時只跑固定訊息之 reject 一案,其餘為 pending)、`test/unit-WFfmpegInput.test.mjs`(以替身取代啟動,10 案).共用之離線供檔在 `test/tools/localBins.mjs`.
-- 已知限制: 見 R-EXISTS-01〈已知限制〉;`mode` 為 `exec` 時特殊字元之處理在 wsemi(回饋 #3).
+- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg,經本機鏡像離線取得,不連外網;非 Windows 時只跑固定訊息之 reject 一案,其餘為 pending)、`test/unit-WFfmpegInput.test.mjs`(以替身取代啟動,15 案).共用之離線供檔在 `test/tools/localBins.mjs`.
+- 已知限制: 見 R-EXISTS-01〈已知限制〉;`mode` 為 `exec` 時特殊字元之處理在 wsemi.自寫而待 wsemi 提供者: `splitCmd`(回饋 #8)、`isLengthOk`(回饋 #9).
 
 ## 外部執行檔 ffmpeg.exe 之取得(R-BIN-EXE-01)
 

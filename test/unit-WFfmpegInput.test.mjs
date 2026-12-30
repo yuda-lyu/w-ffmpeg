@@ -21,7 +21,7 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
     let bins = localBins('unit-WFfmpegInput')
     let bak = { spawn: cp.spawn, exec: cp.exec, execFile: cp.execFile }
 
-    //calls, 各次啟動{ mode, args }, exec者之args為整條指令去掉執行檔路徑後之字串; out, 替身之輸出與離開碼
+    //calls, 各次啟動{ mode, args }, exec者之args為整條指令去掉執行檔路徑後之字串; out, 替身之輸出與離開碼, 給echo者改以node執行該腳本(印出其收到之引數)
     let calls = []
     let out = {}
 
@@ -33,6 +33,9 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             return bak[mode](prog, args, ...rest)
         }
         calls.push({ mode, args: mode === 'exec' ? s.replace(fpExe, '').replace(/& exit$/, '').trim() : [...args] })
+        if (out.echo) {
+            return mode === 'exec' ? bak.exec(s.replace(fpExe, `"${process.execPath}" "${out.echo}"`), args, ...rest) : bak[mode](process.execPath, [out.echo, ...args], ...rest)
+        }
         let r = new EventEmitter()
         r.stdout = new EventEmitter()
         r.stderr = new EventEmitter()
@@ -95,6 +98,36 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             change(args)
             await p
             assert.deepEqual(calls, [{ mode: 'spawn', args: ['-nostdin', '-y', '-i', 'in.mp4', 'out.mp3'] }])
+        }
+
+        //已含-nostdin或-stdin者(交給ffmpeg之引數與給入者相同)亦為副本
+        for (let flag of ['-nostdin', '-stdin']) {
+            calls = []
+            let args = [flag, '-y', '-i', 'in.mp4', 'out.mp3']
+            let p = WFfmpeg(args)
+            args[4] = 'other.mp3'
+            args.push('more.mp3')
+            await p
+            assert.deepEqual(calls, [{ mode: 'spawn', args: [flag, '-y', '-i', 'in.mp4', 'out.mp3'] }], flag)
+        }
+    })
+
+    it('should read the length and each element of args once and before obtaining ffmpeg.exe (R-INPUT-01)', async function() {
+        for (let given of [['-y', '-i', 'in.mp4', 1.5], ['-nostdin', '-i', 'in.mp4'], ['-stdin', '-i', 'in.mp4']]) {
+            calls = []
+            let reads = []
+            let args = new Proxy([...given], {
+                get(t, k, r) {
+                    reads.push(String(k))
+                    return Reflect.get(t, k, r)
+                },
+            })
+            let p = WFfmpeg(args)
+            let atReturn = [...reads]
+            await p
+            assert.deepEqual(atReturn, ['length', ...given.map((v, i) => String(i))])
+            assert.deepEqual(reads, atReturn)
+            assert.equal(calls.length, 1)
         }
     })
 
@@ -230,6 +263,31 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
         getOptReader.resetWarned()
     })
 
+    it('should warn about a timeout over 2147483647, but not about one within it, an empty codeCmd, or a timeout and codeCmd that can not be read (R-INPUT-01)', async function() {
+        let unreadable = (k) => Object.defineProperty({}, k, {
+            enumerable: true,
+            get() {
+                throw new Error('can not read')
+            },
+        })
+        for (let [name, opt, expected] of [
+            ['timeout over the limit', { timeout: 2147483648 }, ['opt.timeout']],
+            ['timeout at the limit', { timeout: 2147483647 }, []],
+            ['empty codeCmd', { codeCmd: '' }, []],
+            ['timeout that can not be read', unreadable('timeout'), []],
+            ['codeCmd that can not be read', unreadable('codeCmd'), []],
+            ['mode that can not be read', unreadable('mode'), ['mode']],
+        ]) {
+            getOptReader.resetWarned()
+            let keys = []
+            opt.debug = true
+            opt.funLog = (msg, info) => keys.push(info.key)
+            await started(['-version'], opt)
+            assert.deepEqual(keys, expected, name)
+        }
+        getOptReader.resetWarned()
+    })
+
     it('should reject invalid args with a fixed message before obtaining ffmpeg.exe (R-INPUT-01)', async function() {
 
         //快取為空而鏡像可用: 若未先檢測, 會解壓而使快取夾出現
@@ -244,7 +302,16 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
                     throw new Error('can not read')
                 },
             })
+            //lying, 3個元素而回報之length為n之代理物件
+            let lying = (n) => new Proxy(['-i', 'in.mp4', 'out.mp3'], {
+                get(t, k, r) {
+                    return k === 'length' ? n : Reflect.get(t, k, r)
+                },
+            })
             for (let [name, args, msg] of [
+                ...[0, 1, 2, -1, 1.5, NaN, Infinity, 4294967296, 1e21, '3', undefined].map((n) => [`length reported as ${typeof n} ${n}`, lying(n), MSG_ARGS]),
+                ['length reported as 5', lying(5), 'invalid args[3]: must be a string or a valid number'],
+                ['length reported as 4294967295', lying(4294967295), 'invalid args[3]: must be a string or a valid number'],
                 ['undefined', undefined, MSG_ARGS],
                 ['null', null, MSG_ARGS],
                 ['number', 123, MSG_ARGS],
@@ -276,6 +343,12 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             }
             assert.deepEqual(await settle(WFfmpeg('-hide_banner \0', { mode: 'exec' })), { state: 'reject', msg: MSG_NUL })
 
+            //元素含換行者只有mode為exec時無效
+            for (let v of ['a\nb', 'a\rb', 'a\r\n']) {
+                assert.deepEqual(await settle(WFfmpeg(['-i', v], { mode: 'exec' })), { state: 'reject', msg: 'invalid args[1]: must not contain a line break in exec mode' })
+            }
+            assert.deepEqual(await settle(WFfmpeg(['a\n\0'], { mode: 'exec' })), { state: 'reject', msg: 'invalid args[0]: must not contain a NUL character' })
+
             assert.deepEqual(calls, [])
             assert.equal(fs.existsSync(fdCache), false)
         }
@@ -300,14 +373,82 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             ['-version', undefined, { mode: 'spawn', args: ['-version'] }],
             ['-version', { mode: 'execFile' }, { mode: 'execFile', args: ['-version'] }],
             ['-i "in 1.mp4" out.mp3', { mode: 'exec' }, { mode: 'exec', args: '-i "in 1.mp4" out.mp3' }],
+            [['-i', 'a\nb', 'c\rd'], undefined, { mode: 'spawn', args: ['-nostdin', '-i', 'a\nb', 'c\rd'] }],
+            [['-i', 'a\nb', 'c\rd'], { mode: 'execFile' }, { mode: 'execFile', args: ['-nostdin', '-i', 'a\nb', 'c\rd'] }],
+            [Object.assign(['-version'], { 'extra': 1, '01': 1, '4294967295': 1 }), undefined, { mode: 'spawn', args: ['-nostdin', '-version'] }], //非索引之鍵不影響
         ]) {
             assert.deepEqual(await started(args, opt), expected)
         }
     })
 
+    it('should keep empty string arguments in all three modes: 空字串引數於三種模式皆保留 (R-INPUT-01)', async function() {
+        let echo = path.join(bins.fdt, 'echo.mjs')
+        fs.writeFileSync(echo, 'process.stdout.write(JSON.stringify(process.argv.slice(2)))')
+        for (let mode of ['spawn', 'exec', 'execFile']) {
+            calls = []
+            out = { echo }
+            let r = await settle(WFfmpeg(['', '-i', 'in 1.mp4', '', '-t', 1.5, ''], { mode }))
+            assert.deepEqual(r, { state: 'resolve', msg: JSON.stringify(['-nostdin', '', '-i', 'in 1.mp4', '', '-t', '1.5', '']) }, mode)
+            assert.deepEqual(calls.map((v) => v.mode), [mode])
+        }
+    })
+
+    it('should take a flag in a command line as given only when it is a whole argument (R-EXISTS-01)', async function() {
+        out = { stderr: `File 'none.mp3' already exists. Exiting.\n` }
+        for (let [cmd, state] of [
+
+            //引號內之文字為該引數之一部分
+            ['-nostdin -i "a -y b.mp4" none.mp3', 'reject'],
+            ['-nostdin -i "a -n b.mp4" none.mp3', 'reject'],
+            ['-nostdin -i a" -y "b.mp4 none.mp3', 'reject'],
+            ['-nostdin -metadata title="x -y z" none.mp3', 'reject'],
+            ['-nostdin -i " -y" none.mp3', 'reject'],
+            ['-nostdin -metadata "title=\\" -y \\"" none.mp3', 'reject'], //引號前有一個反斜線: 引號為字元本身, 仍在引號內
+            ['-nostdin -i x\\"-y none.mp3', 'reject'],
+            ['-nostdin -i "a\\\\\\" -y b" none.mp3', 'reject'], //引號前有三個反斜線: 一個反斜線與引號字元, 仍在引號內
+            ['-nostdin -i in.mp4 \\\\"-y" none.mp3', 'reject'], //引號前有兩個反斜線: 該引數為「\-y」
+
+            //整個引數以引號包住者仍為旗標
+            ['"-n" -nostdin -i in.mp4 none.mp3', 'resolve'],
+            ['-nostdin "-y" -i in.mp4 none.mp3', 'resolve'],
+            ['-nostdin -i in.mp4 none.mp3 "-y"', 'resolve'],
+            ['-nostdin -i "a b.mp4" -y none.mp3', 'resolve'],
+            ['-nostdin -i "a b\\\\" -y none.mp3', 'resolve'], //引號前有兩個反斜線: 引號結束
+            ['-nostdin -i "" -y none.mp3', 'resolve'],
+            ['-nostdin -i C:\\a\\ -y none.mp3', 'resolve'],
+
+            //沒有引號者以空白分隔
+            ['-y', 'resolve'],
+            ['  -nostdin\t-n  -i in.mp4 none.mp3 ', 'resolve'],
+            ['-nostdin -yy -i in.mp4 none.mp3', 'reject'],
+
+            //引號不成對者, 自該引號至結尾為同一引數
+            ['-nostdin -i "in.mp4 -y none.mp3', 'reject'],
+            ['-nostdin -y -i "in.mp4 none.mp3', 'resolve'],
+        ]) {
+            let r = await settle(WFfmpeg(cmd, { mode: 'exec' }))
+            assert.deepEqual(r, { state, msg: state === 'reject' ? MSG_EXISTS : out.stderr }, cmd)
+        }
+
+        //其他模式之字串整個為一個引數, 引號為字元本身
+        for (let [arg, state] of [['-y', 'resolve'], ['"-y"', 'reject']]) {
+            assert.equal((await settle(WFfmpeg(arg))).state, state, arg)
+        }
+        assert.equal(calls.length, 23)
+    })
+
+    it('should pass a command line unchanged even when -nostdin only appears inside quotes (R-EXISTS-01)', async function() {
+        for (let cmd of ['-i "a -nostdin b.mp4" none.mp3', '"-nostdin" -i in.mp4 none.mp3']) {
+            assert.deepEqual(await started(cmd, { mode: 'exec' }), { mode: 'exec', args: cmd })
+        }
+    })
+
     it('should reject when ffmpeg reports that the output file exists, unless -y or -n is given (R-EXISTS-01)', async function() {
         let line = `File 'C:\\out dir\\it's.mp3' already exists. Exiting.`
+        let ask = `File 'C:\\out dir\\it's.mp3' already exists. Overwrite? [y/N] ` //沒有-nostdin者之問句, 不換行
         let base = ['-i', 'in.mp4', 'none.mp3']
+        let cmd = '-i in.mp4 none.mp3'
+        let ex = { mode: 'exec' }
         for (let [name, args, opt, stderr, state] of [
             ['alone', base, undefined, `${line}\n`, 'reject'],
             ['without line end', base, undefined, line, 'reject'],
@@ -321,6 +462,18 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             ['same words inside metadata', base, undefined, `    title           : ${line}\n`, 'resolve'],
             ['same words followed by others', base, undefined, `${line} no\n`, 'resolve'],
             ['no output and no such file', base, undefined, '', 'resolve'],
+            ['asked', cmd, ex, `${ask}Not overwriting - exiting\r\n`, 'reject'],
+            ['asked, between other lines', cmd, ex, `ffmpeg version\r\n${ask}Not overwriting - exiting\r\nError opening output file x.\r\n`, 'reject'],
+            ['asked, with the level flag', cmd, ex, `${ask}[fatal] Not overwriting - exiting\n[error] Error opening output file x.\n`, 'reject'],
+            ['asked, without line end', cmd, ex, `${ask}Not overwriting - exiting`, 'reject'],
+            ['asked, at loglevel quiet', cmd, ex, ask, 'reject'],
+            ['asked, array with -stdin', ['-stdin', ...base], undefined, ask, 'reject'],
+            ['asked and answered', `${cmd} < yes.txt`, ex, `${ask}Stream mapping:\r\n  Stream #0:0 -> #0:0\r\n`, 'resolve'],
+            ['asked and answered, next line only', `${cmd} < yes.txt`, ex, `${ask}\r\n`, 'resolve'],
+            ['asked, same words followed by others', cmd, ex, `${ask}Not overwriting - exiting no\n`, 'resolve'],
+            ['asked, same words inside metadata', cmd, ex, `    title           : ${ask}`, 'resolve'],
+            ['asked, given -n', `-n ${cmd}`, ex, ask, 'resolve'],
+            ['asked, given -y', `-y ${cmd}`, ex, ask, 'resolve'],
         ]) {
             out = { stderr }
             let r = await settle(WFfmpeg(args, opt))
