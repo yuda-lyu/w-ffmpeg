@@ -22,7 +22,7 @@ A wrapper for ffmpeg.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WFfmpeg | args, [opt], [opt.cbStdout], [opt.cbStderr], [opt.timeout], [opt.codeCmd], [opt.mode], [opt.debug], [opt.funLog] | 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統 |
+| WFfmpeg | args, [opt], [opt.cwd], [opt.cbStdout], [opt.cbStderr], [opt.timeout], [opt.codeCmd], [opt.mode], [opt.debug], [opt.funLog] | 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統 |
 
 <!-- wpt:api:end -->
 
@@ -98,11 +98,21 @@ console.log('done')
 - `args` 為陣列時一個元素為一個參數,元素為字串或有限數字;`opt.mode` 為 `'exec'` 時元素不可含換行.不含 `-stdin`、`-nostdin` 者自動於最前面加上 `-nostdin`,ffmpeg 不會停下來等待回答.
 - `args` 為字串時不會拆成多個參數,只有一個參數時才適用(如 `'-version'`).含空白之字串須明給 `opt.mode` 為 `'exec'`,視為自組之命令列而原樣執行,不自動加 `-nostdin`.
 - 有沒有給 `-y`、`-n`、`-stdin`、`-nostdin`,以整個參數判定.命令列之雙引號內之文字是該參數之一部分,`-i "my -y clip.mp4"` 不算給了 `-y`;整個參數以引號包住者(`"-y"`)算.選項之值恰為這些文字時(例如檔名就叫 `-y`)會被當成旗標,檔名請寫成 `./-y`.
+- `args` 內之相對路徑依呼叫當下之工作目錄,首次取得 `ffmpeg.exe` 之期間呼叫端切換工作目錄不影響讀寫何處.要以別的資料夾為基準者給 `opt.cwd`(ffmpeg 子程序之工作目錄;相對者依呼叫當下之工作目錄,不存在或非資料夾者以 `spawn[ENOENT]:\ninvalid cwd: must be an existing folder` reject).
 - `opt.mode` 預設為 `'spawn'`.`'exec'` 經由命令直譯器執行,引數含特殊字元者用預設之 `'spawn'`.`'exec'` 與 `'execFile'` 有輸出上限,stdout 或 stderr 任一超過 1 MB 時 ffmpeg 會被中止而 reject,長時間轉檔用預設之 `'spawn'`.
 - `opt.timeout`(毫秒)須大於 0 且不大於 2147483647(約 24.8 天),超出者視為無效而不限制.只計 ffmpeg 之執行.首次取得 `ffmpeg.exe`(下載、校驗、解壓)另有自己之時限,可先呼叫 `WFfmpeg.ensureBins()` 完成.
-- `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode` 無效者輸出警告(`opt.funLog` 可換輸出函數).讀取時拋錯之 `timeout`、`codeCmd` 視為未給,不警告;`mode` 者警告.`codeCmd` 為空字串視為未給.
+- `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode`、`cwd` 無效者輸出警告(`opt.funLog` 可換輸出函數).讀取時拋錯之 `timeout`、`codeCmd` 視為未給,不警告;`mode`、`cwd` 者警告.`codeCmd` 為空字串視為未給.
 
 ## Breaking changes
+
+晚於 1.0.98 之版本:
+
+| 項目 | 改前 | 改後 | 使用端怎麼改 |
+| --- | --- | --- | --- |
+| `args` 內之相對路徑,而取得 `ffmpeg.exe` 期間呼叫端切換工作目錄 | 依 ffmpeg 啟動當時之工作目錄 | 依呼叫當下之工作目錄 | 要以別的資料夾為基準者給 `opt.cwd` |
+| 給了 `opt.cwd` | 不採用 | 作為 ffmpeg 子程序之工作目錄;不存在或非資料夾者以 `spawn[ENOENT]:\ninvalid cwd: must be an existing folder` reject | 不以此鍵夾帶他物;給則須為既有資料夾 |
+| 取不到 `ffmpeg.exe` 之 reject 字串含多行說明者(如下載回應錯誤、大小不符) | 說明含換行 | 併為一行,文字不變 | 需逐行判讀者改用 `WFfmpeg.ensureBins()` 之 Error |
+| `args` 為代理物件,而讀取長度與屬性描述子皆回報同一不實值,或列舉鍵時回報超出長度之索引 | 以 `invalid args: …` reject | 依讀到之長度取用 | 改傳一般陣列 |
 
 晚於 1.0.97 之版本:
 

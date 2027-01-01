@@ -9,10 +9,11 @@
 - 現況: 已實作(僅 Windows):`src/WFfmpeg.mjs` 把參數交由 `ffmpeg.exe` 執行(`execProcess`),可回調 stdout/stderr、逾時、解碼與執行模式.UMD `dist/w-ffmpeg.umd.js` 為 `module.exports = 函數`.
 - 晚於 1.0.96 起: `args` 與 `opt` 於呼叫當下檢測並取副本,無效之 `args` 於取得執行檔前以固定訊息 reject(R-INPUT-01);陣列引數自動加 `-nostdin`,輸出檔已存在而未給 `-y`、`-n` 者以固定訊息 reject(R-EXISTS-01).
 - 晚於 1.0.97 起(fa1926,2026-12-31): 命令列字串之旗標以整個引數判定(引號內之 `-y` 不算);回報不實 `length` 之代理物件、`exec` 模式之元素含換行者,於取得執行檔前 reject;依賴 wsemi `^1.9.132`.主控驗收時補:准許 ffmpeg 詢問者(字串而沒有 `-nostdin`、陣列而有 `-stdin`),輸出檔已存在亦以固定訊息 reject.
-- 驗證(fa1926 與主控驗收,2026-12-31): `npm test` 62 passing(含真實 ffmpeg);准許詢問之兩種給法於 5 種 loglevel 以真實 ffmpeg 核對,改前兩案紅;`unit-WFfmpegInput` 對改前之 `src` 2 案紅;逐項改回 7 項皆轉紅;新舊對拍一般輸入 5,378 筆 0 不同;mutcheck 85 項,殺 81(含補案後 5)、等價 4.
-- 規則: `sgud/rule/rulebook.md` R-INPUT-01、R-EXISTS-01.
-- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg,經本機鏡像離線取得,不連外網;非 Windows 時只跑固定訊息之 reject 一案,其餘為 pending)、`test/unit-WFfmpegInput.test.mjs`(以替身取代啟動,15 案).共用之離線供檔在 `test/tools/localBins.mjs`.
-- 已知限制: 見 R-EXISTS-01〈已知限制〉;`mode` 為 `exec` 時特殊字元之處理在 wsemi.自寫而待 wsemi 提供者: `splitCmd`(回饋 #8)、`isLengthOk`(回饋 #9).
+- 晚於 1.0.98 起: 子行程之工作目錄於呼叫當下定案(`opt.cwd` 可指定,相對者以呼叫當下為準),末個引數之輸出檔檢查以同一目錄解析(R-CWD-01);陣列引數之長度改以 wsemi `arrLength` 判定;取不到 `ffmpeg.exe` 之 reject 字串改由 wsemi 之 `rejectText` 組成(R-REJECT-01);依賴 wsemi `^1.9.135`.
+- 驗證(fa1926 與主控驗收,2026-12-31): 准許詢問之兩種給法於 5 種 loglevel 以真實 ffmpeg 核對;新舊對拍一般輸入 5,378 筆 0 不同;mutcheck 85 項,殺 81、等價 4.
+- 規則: `sgud/rule/rulebook.md` R-INPUT-01、R-EXISTS-01、R-CWD-01、R-REJECT-01.
+- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg,經本機鏡像離線取得,不連外網;非 Windows 時只跑固定訊息之 reject 一案,其餘為 pending)、`test/unit-WFfmpegInput.test.mjs`(以替身取代啟動)、`test/unit-cwd.test.mjs`(子行程中呼叫後立即切換工作目錄,子行程為 `test/tools/lateChdirChild.mjs`)、`test/unit-rejectOfBins.test.mjs`.共用之離線供檔在 `test/tools/localBins.mjs`.
+- 已知限制: 見 R-EXISTS-01〈已知限制〉;`mode` 為 `exec` 時特殊字元之處理在 wsemi.自寫而待 wsemi 提供者: `splitCmd`(回饋 #8).
 
 ## 外部執行檔 ffmpeg.exe 之取得(R-BIN-EXE-01)
 
@@ -26,3 +27,9 @@
 - 多個行程同時首次使用: 由 wsemi `fsEnsureBins` 之跨行程鎖涵蓋,只有一個行程解壓,其餘等候後取自快取(2026-12-29 以 3 個行程共用一個空快取實測),本套件不另作互斥.
 - 選項(2026-12-15 起,wsemi 1.9.114): `src/ensureBins.mjs` 只把使用端之 `opt` 以 `callerOpt` 交給 wsemi `fsEnsureBins`,由 wsemi 一處檢測(非一般物件或不可讀即以 `E_ARG` 拒收,只取自有屬性、每鍵讀一次,不收 `pkgRoot`、`floatingManifestUrl`),本套件不自行解構.測試 `test/unit-ensureBinsOpt.test.mjs`(4 案).
 - 已知限制: 見 R-BIN-EXE-01〈已知限制〉.
+
+## 最近一輪
+
+### ip2096(2027-01-01)
+
+- 子行程工作目錄於呼叫當下定案、`arrLength`、`rejectText` 三項;全套 80 通過、0 失敗;工作目錄案對改前之 `src` 紅(`unit-cwd` 8、`unit-WFfmpegInput` 2);有效呼叫之新舊對拍 15 筆相同;機械變異 43 項殺 41、等價 2.

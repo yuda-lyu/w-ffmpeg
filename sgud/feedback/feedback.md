@@ -16,3 +16,6 @@
 | 2026-12-31 | 自有套件 | wsemi(`execProcess`) | #3 之結果:wsemi 1.9.132 已對 `exec` 之陣列元素加引號(含空字串、特殊字元、尾端反斜線),換行者以固定訊息 reject;本套件只餘 `%名稱%` 仍由命令直譯器解讀之說明,無待辦 | wsemi 1.9.132 之 `execProcess` JSDoc;`test/unit-WFfmpegInput.test.mjs`〈空字串引數於三種模式皆保留〉 |
 | 2026-12-31 | 處置 | #5 | 已修:wsemi 1.9.131 起於啟動後即關閉子行程之標準輸入;本套件另判讀 ffmpeg 准許詢問時之訊息(R-EXISTS-01) | `src/WFfmpeg.mjs` 之 `hasExistsMsg` |
 | 2026-12-31 | 處置 | #8、#9 | 主控:目前各只有本套件一處使用,不公開;已記入主控之共用函數候選,另有套件需要時再議 | － |
+| 2027-01-01 | 處置 | #9 | wsemi 1.9.134 起公開 `arrLength`,本套件已改用並移除自寫之 `isLengthOk` | `src/WFfmpeg.mjs` 之 `readArgs`;`sgud/rule/rulebook.md` R-INPUT-01 規則 7 |
+| 2027-01-01 | 自有套件 | wsemi(`fsEnsureBins` 之 `rejectText`) | #10 低。多行之說明(`E_HTTP`、`E_SIZE_MISMATCH` 之提示列)併為一行,呼叫端轉交字串時分行資訊消失.建議保留換行,或另供多行版本.本套件照用(文字內容不變) | `src/rejectOfBins.mjs`;`test/unit-rejectOfBins.test.mjs` |
+| 2027-01-01 | 處置 | #10 | 不採:`rejectText` 供放進單列訊息;要分行說明者讀 `WFfmpeg.ensureBins()` 所拒絕之 Error | README〈Breaking changes〉 |

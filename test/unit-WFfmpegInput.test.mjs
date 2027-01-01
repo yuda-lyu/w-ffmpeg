@@ -23,6 +23,7 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
 
     //calls, 各次啟動{ mode, args }, exec者之args為整條指令去掉執行檔路徑後之字串; out, 替身之輸出與離開碼, 給echo者改以node執行該腳本(印出其收到之引數)
     let calls = []
+    let cwds = [] //各次啟動之子行程工作目錄
     let out = {}
 
     //mk, 只取代ffmpeg.exe之啟動, 其餘(解壓等)照原函數
@@ -33,6 +34,7 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             return bak[mode](prog, args, ...rest)
         }
         calls.push({ mode, args: mode === 'exec' ? s.replace(fpExe, '').replace(/& exit$/, '').trim() : [...args] })
+        cwds.push((mode === 'exec' ? args : rest[0]).cwd) //exec之第2引數即為選項
         if (out.echo) {
             return mode === 'exec' ? bak.exec(s.replace(fpExe, `"${process.execPath}" "${out.echo}"`), args, ...rest) : bak[mode](process.execPath, [out.echo, ...args], ...rest)
         }
@@ -176,7 +178,7 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
     })
 
     it('should read each key of opt once and before obtaining ffmpeg.exe (R-INPUT-01)', async function() {
-        let kv = { cbStdout: undefined, cbStderr: undefined, timeout: 60000, codeCmd: 'utf8', mode: 'execFile' }
+        let kv = { cbStdout: undefined, cbStderr: undefined, timeout: 60000, codeCmd: 'utf8', mode: 'execFile', cwd: '.' }
         let reads = []
         let opt = {}
         for (let k of Object.keys(kv)) {
@@ -232,7 +234,7 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
     it('should take the default for a key that is invalid or can not be read, and still use the other keys (R-INPUT-01)', async function() {
         out = { stdout: 'text' }
         assert.equal((await started(['-version'], { mode: 'shell' })).mode, 'spawn')
-        for (let k of ['cbStdout', 'cbStderr', 'timeout', 'codeCmd', 'mode']) {
+        for (let k of ['cbStdout', 'cbStderr', 'timeout', 'codeCmd', 'mode', 'cwd']) {
             let hits = []
             let opt = { cbStdout: (v) => hits.push(v), mode: 'execFile' }
             Object.defineProperty(opt, k, {
@@ -245,6 +247,31 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
             assert.equal(c.mode, k === 'mode' ? 'spawn' : 'execFile', k)
             assert.deepEqual(hits, k === 'cbStdout' ? [] : ['text'], k)
         }
+    })
+
+    it('should run ffmpeg in the working directory at the time of the call, or in the usable opt.cwd resolved from it (R-CWD-01)', async function() {
+        let here = process.cwd()
+        for (let mode of ['spawn', 'exec', 'execFile']) {
+            for (let [name, opt, expected] of [
+                ['not given', {}, here],
+                ['null', { cwd: null }, here],
+                ['empty string', { cwd: '' }, here],
+                ['number', { cwd: 123 }, here],
+                ['inherited', Object.create({ cwd: 'test' }), here],
+                ['relative', { cwd: 'test' }, path.join(here, 'test')],
+                ['absolute', { cwd: path.join(here, 'src') }, path.join(here, 'src')],
+            ]) {
+                cwds = []
+                await started(['-version'], Object.assign(opt, { mode }))
+                assert.deepEqual(cwds, [expected], `${mode} ${name}`)
+            }
+        }
+
+        let msgs = []
+        getOptReader.resetWarned()
+        await started(['-version'], { cwd: 123, debug: true, funLog: (msg, info) => msgs.push([msg, info.key]) })
+        assert.deepEqual(msgs, [['[w-ffmpeg WFfmpeg] invalid opt.cwd: must be a non-empty string, using default the working directory at the time of the call', 'cwd']])
+        getOptReader.resetWarned()
     })
 
     it('should warn about an invalid key only when opt.debug is true (R-INPUT-01)', async function() {

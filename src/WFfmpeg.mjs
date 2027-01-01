@@ -1,11 +1,12 @@
 import fs from 'fs'
+import path from 'path'
 import process from 'process'
-import get from 'lodash-es/get.js'
-import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import arrLength from 'wsemi/src/arrLength.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import execProcess from 'wsemi/src/execProcess.mjs'
 import ensureBins from './ensureBins.mjs'
+import rejectOfBins from './rejectOfBins.mjs'
 
 
 //fnExe, ffmpeg執行檔名稱
@@ -31,17 +32,6 @@ function isWindows() {
 }
 
 
-//isLengthOk, 已讀得之args.length(n)可否作為走訪之長度: 須為合法之陣列長度(0~2^32-1之整數), 且不小於自有可列舉索引鍵所示(判準同wsemi execProcess)
-//真陣列恆成立, 不成立者為代理物件回報不實之length(少報會少傳引數); 只比對既有之鍵, 不依n走訪
-function isLengthOk(args, n) {
-    let nMax = 4294967295
-    if (!Number.isInteger(n) || n < 0 || n > nMax) {
-        return false
-    }
-    return !Object.keys(args).some((k) => Number(k) >= n && Number(k) < nMax && /^(?:0|[1-9]\d*)$/.test(k))
-}
-
-
 //readArgs, 檢測args並取副本, 回傳{ msg, args }: msg為空字串代表有效, 此時args為副本(陣列之各元素皆為字串)或原字串; length與每個元素只讀一次, 檢測之值即使用之值
 //字串不經拆解: spawn與execFile不經shell, 整個字串會成為一個引數, 故含空白者須明給mode為exec
 //陣列之元素含換行者, 命令直譯器無法於引數內表示, 故mode為exec時不收
@@ -60,8 +50,8 @@ function readArgs(args, mode) {
         if (!Array.isArray(args)) {
             return { msg: MSG_ARGS }
         }
-        let n = args.length
-        if (!isLengthOk(args, n)) {
+        let n = arrLength(args) //代理物件回報不實之length(少報會少傳引數、非合法長度)者為null
+        if (n === null) {
             return { msg: MSG_ARGS }
         }
         for (let i = 0; i < n; i++) {
@@ -144,31 +134,6 @@ function fileStamp(fp) {
 }
 
 
-//rejectOfBins, 取不到ffmpeg.exe時之字串reject內容: `[錯誤碼] 說明`
-//離線缺檔(E_OFFLINE_MISSING)只寫缺哪個檔(名稱)與固定之準備說明, 不帶路徑、網址與sha256(輸入參數之檢測機制V20);
-//應放之位置(cachePath、mirrorPath)與sha256、大小等在ensureBins()所拒絕之錯誤物件的err.missing[](結構欄位), 字串無此欄位故以固定說明指引呼叫ensureBins()讀取
-function rejectOfBins(err) {
-    let code = get(err, 'code', 'E_ENSURE_BINS')
-    if (code === 'E_OFFLINE_MISSING') {
-        let names = []
-        let missing = get(err, 'missing', [])
-        if (isearr(missing)) {
-            for (let m of missing) {
-                let n = get(m, 'name', '')
-                if (isestr(n)) {
-                    names.push(n)
-                }
-            }
-        }
-        if (names.length === 0) {
-            names.push(fnExe)
-        }
-        return `[${code}] ${names.join(', ')}: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it`
-    }
-    return `[${code}] ${get(err, 'message', String(err))}`
-}
-
-
 /**
  * 調用ffmpeg，傳入參數交由套件自帶的ffmpeg.exe執行，只能用於Windows作業系統
  *
@@ -184,14 +149,17 @@ function rejectOfBins(err) {
  *
  * args與opt皆於呼叫當下檢測並取副本，之後改動原陣列或原物件不影響本次執行；args無效時立即reject，不會取得ffmpeg.exe
  *
+ * args內之相對路徑依呼叫當下之工作目錄(給opt.cwd者依該夾)，首次取得ffmpeg.exe之期間呼叫端切換工作目錄不影響讀寫何處
+ *
  * @param {Array|String} args 輸入ffmpeg參數，為非空陣列(例如['-y','-i','./input.mp4','./output.avi']，一個元素為一個參數，元素須為字串或有限數字)或非空字串；陣列不含-stdin與-nostdin者，自動於最前面加上-nostdin；opt.mode為'exec'時元素不可含換行。字串不會拆成多個參數，只有一個參數(例如'-version')時才適用；含空白之字串須給opt.mode為'exec'，視為自組之命令列而原樣執行，不自動加-nostdin。有無-y、-n、-stdin、-nostdin以整個參數判定，雙引號內之文字為該參數之一部分，不算給了旗標。loglevel為quiet或panic而有-nostdin(陣列者自動加上)時ffmpeg沒有任何輸出，只有陣列能判定輸出檔已存在而未寫入，字串者會resolve空字串，須自行給-y或-n
  * @param {Object} [opt={}] 輸入設定物件，只讀取一般物件之自有屬性，各鍵給了而無效或無法讀取時用預設，預設{}
+ * @param {String} [opt.cwd=process.cwd()] 輸入ffmpeg子程序之工作目錄字串，args內之相對路徑以此為準；相對者依呼叫當下之工作目錄，未給即呼叫當下之工作目錄(其後呼叫端切換工作目錄不影響)。不存在或非資料夾時reject為`spawn[ENOENT]:\ninvalid cwd: must be an existing folder`
  * @param {Function} [opt.cbStdout=null] 輸入回調stdout函數，預設null
  * @param {Function} [opt.cbStderr=null] 輸入回調stderr函數，預設null
  * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，只計ffmpeg之執行時間，不含首次取得ffmpeg.exe(下載與解壓，另有自己之時限)，須大於0且不大於2147483647(約24.8天)，超出者視為無效而不限制，預設null表示不限制
  * @param {String} [opt.codeCmd] 輸入讀回程序stdout與stderr回應的解碼字串，空字串視為未給，預設由execProcess決定
  * @param {String} [opt.mode='spawn'] 輸入子程序執行模式字串，可選'spawn'、'exec'、'execFile'。'exec'經由命令直譯器執行，參數含特殊字元者請用預設之'spawn'；'exec'與'execFile'有輸出上限，stdout或stderr任一超過1MB時ffmpeg會被中止而reject，長時間轉檔請用預設之'spawn'，預設'spawn'
- * @param {Boolean} [opt.debug=false] 輸入是否於opt之timeout、codeCmd、mode無效而改用預設時輸出警告，須為true才生效，警告不含傳入之值，同一行程同一鍵只警告一次；timeout、codeCmd無法讀取(讀取時拋錯)者視為未給而不警告，mode無法讀取者亦警告，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt之timeout、codeCmd、mode、cwd無效而改用預設時輸出警告，須為true才生效，警告不含傳入之值，同一行程同一鍵只警告一次；timeout、codeCmd無法讀取(讀取時拋錯)者視為未給而不警告，mode、cwd無法讀取者亦警告，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅opt.debug為true時有用，未給則用console.warn，預設null
  * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串)：args無效時為`invalid args: must …`或`invalid args[索引]: must …`；輸出檔已存在而未給-y與-n時為`the output file already exists and was not written: …`；取不到ffmpeg.exe時為`[錯誤碼] 說明`，錯誤碼如E_OFFLINE_MISSING、E_HASH_MISMATCH，離線缺檔時說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WFfmpeg.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；ffmpeg執行失敗時為`code[離開碼]:\n訊息`，逾時為`timeout[毫秒ms]:\n訊息`
  * @example
@@ -226,8 +194,11 @@ async function WFfmpeg(args, opt = {}) {
     }
 
     //rd, opt之各鍵於呼叫當下(任何await之前)讀完, 只收一般物件之自有屬性, 讀取拋錯者視為未給(輸入參數之檢測機制V4、V11)
-    let rd = getOptReader('w-ffmpeg WFfmpeg', opt, { keys: ['cbStdout', 'cbStderr', 'timeout', 'codeCmd', 'mode'] })
+    let rd = getOptReader('w-ffmpeg WFfmpeg', opt, { keys: ['cbStdout', 'cbStderr', 'timeout', 'codeCmd', 'mode', 'cwd'] })
     let mode = rd.enum('mode', MODES[0], MODES)
+
+    //cwd, 子行程之工作目錄於呼叫當下定案: 取得ffmpeg.exe期間呼叫端切換工作目錄者, args內之相對路徑仍依呼叫當下; opt.cwd之相對者亦以呼叫當下為準(未給者path.resolve('')即呼叫當下之工作目錄)
+    let cwd = path.resolve(rd('cwd', '', isestr, 'a non-empty string', 'the working directory at the time of the call'))
 
     //optExec, 轉交execProcess之設定, 本處未檢測之鍵由其檢測並採用預設(V8)
     let optExec = {
@@ -236,6 +207,7 @@ async function WFfmpeg(args, opt = {}) {
         timeout: rd.read('timeout'),
         codeCmd: rd.read('codeCmd'),
         mode,
+        cwd,
         debug: rd.debug,
         funLog: rd.funLog,
     }
@@ -269,8 +241,8 @@ async function WFfmpeg(args, opt = {}) {
         return Promise.reject(rejectOfBins(err))
     }
 
-    //fpLast, stampLast, 末個引數(輸出檔)於執行前之識別
-    let fpLast = bUndecided && isArr ? ra.args[ra.args.length - 1] : ''
+    //fpLast, stampLast, 末個引數(輸出檔)於執行前之識別; 相對者以子行程之工作目錄解析
+    let fpLast = bUndecided && isArr ? path.resolve(cwd, ra.args[ra.args.length - 1]) : ''
     let stampLast = fileStamp(fpLast)
 
     //execProcess

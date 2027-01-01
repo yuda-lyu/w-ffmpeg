@@ -34,11 +34,26 @@
   4. `opt` 只收一般物件之自有屬性;`opt` 或其鍵無效、讀取時拋錯者用預設,不 reject.`opt.debug` 為 `true` 時警告(不含值,同一行程同一鍵一次),`opt.funLog` 可換輸出函數.
   5. `mode` 因決定字串之處置而於本處檢測;`cbStdout`、`cbStderr`、`timeout`、`codeCmd` 本處只轉交,由 `execProcess` 檢測.
   6. `mode` 為 `exec` 時引數由命令直譯器解讀,其處理屬 wsemi `execProcess`,本套件不繞道;README 與 JSDoc 指引改用預設之 `spawn`.`timeout` 只計 ffmpeg 之執行,取得執行檔另有自己之時限.
-  7. 陣列之 `length` 只讀一次,須為合法之陣列長度且不小於自有可列舉索引鍵所示(`isLengthOk`,判準同 wsemi `execProcess`),不合者(代理物件回報不實)同「非陣列」以規則 2 之固定訊息 reject;只比對既有之鍵,不依 `length` 逐一走訪.多報者走到第一個不存在之元素即 reject(2026-12-31).
+  7. 陣列之 `length` 以 wsemi `arrLength` 取得(判準同 wsemi `execProcess`:合法之陣列長度且不小於自有屬性描述子所示),取得 `null`(代理物件回報不實、已撤銷之代理物件)者同「非陣列」以規則 2 之固定訊息 reject,不以 `null` 比較大小;不依 `length` 逐一走訪,多報者走到第一個不存在之元素即 reject.`get` 與屬性描述子皆回報同一不實值之代理物件無從辨認,依回報之長度取用;只在列舉鍵時多報索引(`ownKeys`)者不查,依長度取用.
   8. `mode` 為 `exec` 而元素含換行(CR、LF)者,於取得執行檔之前以 `invalid args[索引]: must not contain a line break in exec mode` reject,索引為所給陣列者;`spawn`、`execFile` 照收.字串之 `args` 含換行者原樣交給命令直譯器(2026-12-31).
   9. 警告(`opt.debug` 為 `true`):`timeout`、`codeCmd` 無效者警告,讀取時拋錯或 `codeCmd` 為空字串者視為未給,不警告;`mode` 兩種情形皆警告.`timeout` 之有效範圍為大於 0 且不大於 2147483647.
-- 盤點指令與站點全集: Grep `src/` 搜 `getOptReader\(`(1 處,`WFfmpeg.mjs`)、`callerOpt: opt`(1 處,`ensureBins.mjs`,由 wsemi 檢測);收 `opt` 之公開入口即此 2 處,`autoDownloadFiles()` 不收引數.Grep `src/` 搜 `\bget\(`(4 列)、`isearr\(`(1 列)、`isestr\(`(1 列)皆在 `rejectOfBins`,讀的是錯誤物件而非使用端之輸入,刻意不套.Grep `src/` 搜 `Array\.isArray\(`(2 列:`readArgs`、主函數)、`\.length`(`args.length` 只於 `readArgs` 讀一次).
+- 盤點指令與站點全集: Grep `src/` 搜 `getOptReader\(`(1 處,`WFfmpeg.mjs`)、`callerOpt: opt`(1 處,`ensureBins.mjs`,由 wsemi 檢測);收 `opt` 之公開入口即此 2 處,`autoDownloadFiles()` 不收引數.Grep `src/` 搜 `\bget\(`(3 列)皆在 `src/rejectOfBins.mjs`,讀的是錯誤物件而非使用端之輸入,刻意不套.Grep `src/` 搜 `arrLength\(`(1 列,`readArgs`)、`Array\.isArray\(`(2 列:`readArgs`、主函數);使用端 `args` 之 `length` 只由 `arrLength` 讀.
 - 測試: `test/unit-WFfmpegInput.test.mjs`(以替身取代 ffmpeg 之啟動;空字串引數一案以 node 印出三種模式實際收到之引數)、`test/WFfmpeg.test.mjs`(字串引數、呼叫後改動 `timeout`)、`test/api-ensureBins.test.mjs`(無效 `args` 之字串 reject).
+
+## R-CWD-01 子行程之工作目錄於呼叫當下定案
+
+- 依據: 主控之跨套件規格〈輸入參數之檢測機制〉V25.取得 `ffmpeg.exe` 可能耗時,期間呼叫端切換工作目錄不得改變 `args` 內相對路徑所指.
+- 作法: `args` 內何者為路徑無從辨認,故不逐一轉換,改於任何 `await` 之前決定子行程之工作目錄:`path.resolve(opt.cwd ?? '')`(未給或無效即呼叫當下之工作目錄;相對者以呼叫當下為準),交 `execProcess` 之 `opt.cwd`;末個引數之識別以同一目錄解析.本套件只於 Windows 執行,`path.resolve` 之字面解析與系統相同.
+- `opt.cwd` 不存在或非資料夾者由 `execProcess` reject(`spawn[ENOENT]:\ninvalid cwd: must be an existing folder`).
+- 其他公開入口之路徑參數: `ensureBins(opt)` 之 `cacheDir`、`mirror` 由 wsemi `fsEnsureBins` 於第一個 `await` 之前轉為絕對路徑(`test/unit-cwd.test.mjs` 釘住);`autoDownloadFiles()` 不收引數.
+- 盤點指令: Grep `src/` 搜 `path\.resolve\(`(`WFfmpeg.mjs` 2 列:`cwd`、`fpLast`;`ensureBins.mjs` 1 列之套件根),與 `await` 之位置比對.
+- 測試: `test/unit-cwd.test.mjs`(子行程於呼叫後立即切換工作目錄:三種模式、`opt.cwd` 相對與絕對、絕對 `args`、輸出檔已存在之判定、`ensureBins`、`opt.cwd` 不存在)、`test/unit-WFfmpegInput.test.mjs`(`opt.cwd` 之預設、相對、絕對與警告).
+
+## R-REJECT-01 取不到 `ffmpeg.exe` 之 reject 字串
+
+- 要求: `WFfmpeg` 以字串 reject,`[code] 說明`;優先用 wsemi 錯誤之 `rejectText`(單行,離線缺檔不帶路徑與 sha256);沒有者,或其說明只有固定之 `operation failed`(非 wsemi 之錯誤),改用 `[code] message`,使資訊不少於原訊息.
+- 單一擁有者: `src/rejectOfBins.mjs`.盤點: Grep `src/` 搜 `rejectOfBins`(定義 1 處、呼叫 1 處).
+- 測試: `test/unit-rejectOfBins.test.mjs`.
 
 ## R-EXISTS-01 輸出檔已存在時不等待回答,也不當成成功
 
