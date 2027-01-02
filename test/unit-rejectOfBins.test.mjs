@@ -63,6 +63,28 @@ describe('unit-rejectOfBins', function() {
         assert.equal(rejectOfBins('text only'), '[E_ENSURE_BINS] text only')
     })
 
+    it('錯誤之訊息為空、讀不到或不是Error者, 取其餘可得之文字; 皆無者為unknown error', function() {
+        let thrower = Object.defineProperty(new Error('q'), 'message', {
+            get() {
+                throw new Error('x')
+            },
+        })
+        for (let [err, text] of [
+            [new Error('', { cause: new Error('root') }), 'root'],
+            [new AggregateError([new Error('e1'), new Error('e2')], ''), 'e1; e2'],
+            [{ a: 1 }, '{"a":1}'],
+            [{ message: { a: 1 } }, '{"a":1}'],
+            [Object.assign(Object.create(null), { a: 1 }), '{"a":1}'],
+            [new Error(''), 'unknown error'],
+            ['', 'unknown error'],
+            [null, 'unknown error'],
+            [undefined, 'unknown error'],
+        ]) {
+            assert.equal(rejectOfBins(err), `[E_ENSURE_BINS] ${text}`)
+        }
+        assert.equal(typeof rejectOfBins(thrower), 'string')
+    })
+
     it('有rejectText且帶原訊息者原樣採用, 含以固定詞彙加錯誤碼結尾者', function() {
         let err = Object.assign(new Error('a\nb'), { code: 'E_FS', rejectText: '[E_FS] a b: operation failed (code ENOENT)' })
         assert.equal(rejectOfBins(err), '[E_FS] a b: operation failed (code ENOENT)')

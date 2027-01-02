@@ -37,7 +37,7 @@
   7. 陣列之 `length` 以 wsemi `arrLength` 取得(判準同 wsemi `execProcess`:合法之陣列長度且不小於自有屬性描述子所示),取得 `null`(代理物件回報不實、已撤銷之代理物件)者同「非陣列」以規則 2 之固定訊息 reject,不以 `null` 比較大小;不依 `length` 逐一走訪,多報者走到第一個不存在之元素即 reject.`get` 與屬性描述子皆回報同一不實值之代理物件無從辨認,依回報之長度取用;只在列舉鍵時多報索引(`ownKeys`)者不查,依長度取用.
   8. `mode` 為 `exec` 而元素含換行(CR、LF)者,於取得執行檔之前以 `invalid args[索引]: must not contain a line break in exec mode` reject,索引為所給陣列者;`spawn`、`execFile` 照收.字串之 `args` 含換行者原樣交給命令直譯器(2026-12-31).
   9. 警告(`opt.debug` 為 `true`):`timeout`、`codeCmd` 無效者警告,讀取時拋錯或 `codeCmd` 為空字串者視為未給,不警告;`mode` 兩種情形皆警告.`timeout` 之有效範圍為大於 0 且不大於 2147483647.
-- 盤點指令與站點全集: Grep `src/` 搜 `getOptReader\(`(1 處,`WFfmpeg.mjs`)、`callerOpt: opt`(1 處,`ensureBins.mjs`,由 wsemi 檢測);收 `opt` 之公開入口即此 2 處,`autoDownloadFiles()` 不收引數.Grep `src/` 搜 `\bget\(`(3 列)皆在 `src/rejectOfBins.mjs`,讀的是錯誤物件而非使用端之輸入,刻意不套.Grep `src/` 搜 `arrLength\(`(1 列,`readArgs`)、`Array\.isArray\(`(2 列:`readArgs`、主函數);使用端 `args` 之 `length` 只由 `arrLength` 讀.
+- 盤點指令與站點全集: Grep `src/` 搜 `getOptReader\(`(1 處,`WFfmpeg.mjs`)、`callerOpt: opt`(1 處,`ensureBins.mjs`,由 wsemi 檢測);收 `opt` 之公開入口即此 2 處,`autoDownloadFiles()` 不收引數.Grep `src/` 搜 `\bget\(`(2 列)皆在 `src/rejectOfBins.mjs`,讀的是錯誤物件而非使用端之輸入,刻意不套.Grep `src/` 搜 `arrLength\(`(1 列,`readArgs`)、`Array\.isArray\(`(2 列:`readArgs`、主函數);使用端 `args` 之 `length` 只由 `arrLength` 讀.
 - 測試: `test/unit-WFfmpegInput.test.mjs`(以替身取代 ffmpeg 之啟動;空字串引數一案以 node 印出三種模式實際收到之引數)、`test/WFfmpeg.test.mjs`(字串引數、呼叫後改動 `timeout`)、`test/api-ensureBins.test.mjs`(無效 `args` 之字串 reject).
 
 ## R-CWD-01 子行程之工作目錄於呼叫當下定案
@@ -51,7 +51,7 @@
 
 ## R-REJECT-01 取不到 `ffmpeg.exe` 之 reject 字串
 
-- 要求: `WFfmpeg` 以字串 reject,`[code] 說明`;優先用 wsemi 錯誤之 `rejectText`(單行,離線缺檔不帶路徑與 sha256);沒有者,或其說明只有固定之 `operation failed`(非 wsemi 之錯誤),改用 `[code] message`,使資訊不少於原訊息.
+- 要求: `WFfmpeg` 以字串 reject,`[code] 說明`;優先用 wsemi 錯誤之 `rejectText`(單行,離線缺檔不帶路徑與 sha256);沒有者,或其說明只有固定之 `operation failed`(非 wsemi 之錯誤),改用 `[code]` 加 wsemi `getErrorMessage` 所取之文字,使資訊不少於原訊息;取不到任何文字者為 `unknown error`(晚於 1.0.99).
 - 單一擁有者: `src/rejectOfBins.mjs`.盤點: Grep `src/` 搜 `rejectOfBins`(定義 1 處、呼叫 1 處).
 - 測試: `test/unit-rejectOfBins.test.mjs`.
 
@@ -62,9 +62,12 @@
 - 規則:
   1. `args` 為陣列且不含 `-stdin`、`-nostdin` 者,於最前面加上 `-nostdin`;字串不加.
   2. 未給 `-y` 也未給 `-n`,而有下列之一者以固定訊息 reject(`the output file already exists and was not written: …`,不含路徑):①ffmpeg 之輸出有「已存在而未寫入」之訊息(在列首,其後可能還有其他列,帶 level 旗標時有 `[fatal] `):有 `-nostdin` 者為 `… already exists. Exiting.`,沒有者為 `… already exists. Overwrite? [y/N] ` 後接 `Not overwriting - exiting`,`-loglevel` 為 `quiet`、`panic` 時只有問句;問句後接其他文字者為命令列自行導入標準輸入而回答 `y`,已寫入,不算;②沒有任何輸出(有 `-nostdin` 而 `-loglevel` 為 `quiet`、`panic` 時連該訊息也沒有),而末個引數於執行前已是檔案且執行後大小與修改時間皆不變.
+  2a. 取末個引數之狀態時,[不存在](`ENOENT`、`ENOTDIR`)與[讀不到](其餘錯誤,如 `EBUSY`、`EACCES`、`EPERM`)分開(2027-01-02 起,晚於 1.0.99):讀不到者至多讀 5 次、間隔合計 1 秒(wsemi `pmRetry`).沒有任何輸出而執行前或執行後仍讀不到者,以另一固定訊息 reject(`the output file can not be checked, so whether it was written is unknown: …`,不含路徑與錯誤碼);執行後不存在者沒有舊檔會被誤認,照常 resolve.ffmpeg 有輸出者依其輸出判定,執行後不讀狀態.
+      - 為何視為失敗:此時無從得知是否寫入,resolve 即可能把未寫出之舊檔當成本次輸出;使用端明給 `-y` 或 `-n` 即不須判定.
+      - 為何不改用另一證據(執行後之修改時間不早於啟動時刻):執行前讀不到時只剩這一項可用,而網路磁碟之時鐘可與本機不同,部分檔案系統之修改時間只到 2 秒,兩者皆會把舊檔判為新檔,或相反.
   3. 明給 `-n` 者維持 resolve,既有檔不變;明給 `-y` 者輸出檔與改前相同.
   4. 有無 `-y`、`-n`、`-stdin`、`-nostdin` 以整個引數判定(2026-12-31):陣列者比對各元素之原文;字串而 `mode` 為 `exec` 者以 `splitCmd` 拆成引數後比對,其他模式之字串整個為一個引數.引號內之文字為該引數之一部分,整個引數以引號包住者(`"-y"`)為旗標.拆法只供判定,交給 `execProcess` 者為原字串.
 - `splitCmd` 之拆法與界線: 雙引號內之空白不分隔;引號前之反斜線每兩個為一個,餘一個者該引號為字元本身;其餘反斜線照原樣;引號不成對者自該引號至結尾為同一引數(與程式實際收到者相同,故其後之 `-y` 不算給了).空白依 `\s`(含全形空白,同改前).不處理:①命令直譯器之解讀(`^`、`%名稱%`、`&` 與其後之指令);②引號內連續兩個引號者,引數之文字與程式收到者可能不同,而引數之界線相同;③陣列之元素自帶引號者,以元素原文判定.驗證:以 node 於 `exec` 模式印出實際收到之引數對照 85 筆,旗標之判定皆相同(2026-12-31).
 - 已知限制: ①完全沒有輸出時只看陣列之末個引數:字串之 `args` 不判定;多個輸出而已存在者不是末個時看不出;`-v quiet`、`-v panic` 寫在輸出檔之後者,末個引數不是輸出檔,亦看不出(實測離開碼 0、沒有輸出、未寫檔而 resolve 空字串);末個引數為既有檔而格式不寫檔(`-f null`)者會被判為未寫入;②以環境變數強制上色之訊息不辨識;③多個輸出而後面者已存在時,前面之輸出檔已由 ffmpeg 建立而內容不完整.三者皆以明給 `-y` 或 `-n` 避開,README〈用法〉已載;④選項之值恰為 `-y`、`-n`、`-stdin`、`-nostdin`(如檔名就叫 `-y`)者會被當成旗標:本套件不解析各選項收幾個值,檔名前加 `./` 即可避開;⑤命令列自行導入標準輸入而回答 `y`,且 `-loglevel` 為 `quiet`、`panic` 者,其輸出與未寫入者相同,會被判為未寫入,同樣以 `-y` 避開.
-- 盤點指令與站點全集: Grep `src/` 搜 `execProcess\(`,1 處(`WFfmpeg.mjs`);搜 `tokens\.includes\(`,2 列(`WFfmpeg.mjs`),皆以整個引數比對.
-- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg:三種給法各於 5 秒內落定並核對檔案內容、各 loglevel、准許詢問之兩種給法)、`test/unit-WFfmpegInput.test.mjs`(`-nostdin` 之加法、訊息判讀、無輸出時之判定、命令列之旗標判定).
+- 盤點指令與站點全集: Grep `src/` 搜 `execProcess\(`,1 處(`WFfmpeg.mjs`);搜 `tokens\.includes\(`,2 列(`WFfmpeg.mjs`),皆以整個引數比對.搜 `statSync\(`,1 列(`fileStamp`);搜 `fileStamp\(`,2 列(定義與 `readStamp`),主函數只經 `readStamp` 取狀態.
+- 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg:三種給法各於 5 秒內落定並核對檔案內容、各 loglevel、准許詢問之兩種給法)、`test/unit-WFfmpegInput.test.mjs`(`-nostdin` 之加法、訊息判讀、無輸出時之判定、讀不到輸出檔狀態之各種情形、命令列之旗標判定).

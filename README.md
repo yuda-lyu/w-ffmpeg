@@ -95,6 +95,7 @@ console.log('done')
 ```
 
 - 輸出檔可能已存在時,`args` 給 `-y`(覆寫)或 `-n`(保留既有檔,不轉檔,仍為 resolve).兩者皆未給而輸出檔已存在者不寫檔,以 `the output file already exists and was not written: …` reject.有多個輸出檔,或 `-loglevel` 給 `quiet`、`panic` 者,請一律明給其一:`quiet`、`panic` 而有 `-nostdin`(陣列者自動加上)時 ffmpeg 沒有任何輸出,`args` 為字串者不判定是否寫入,為陣列者只看末個參數(輸出檔不在末個者看不出),皆可能未寫檔而 resolve 空字串.
+- 兩者皆未給、`args` 為陣列而 ffmpeg 沒有任何輸出時,以末個參數之檔案於執行前後有無改變判定是否寫入.該檔被占用或無權限而讀不到其狀態者重試約 1 秒,仍讀不到即以 `the output file can not be checked, so whether it was written is unknown: …` reject(檔案可能已寫入);明給 `-y` 或 `-n` 者不作此判定.
 - `args` 為陣列時一個元素為一個參數,元素為字串或有限數字;`opt.mode` 為 `'exec'` 時元素不可含換行.不含 `-stdin`、`-nostdin` 者自動於最前面加上 `-nostdin`,ffmpeg 不會停下來等待回答.
 - `args` 為字串時不會拆成多個參數,只有一個參數時才適用(如 `'-version'`).含空白之字串須明給 `opt.mode` 為 `'exec'`,視為自組之命令列而原樣執行,不自動加 `-nostdin`.
 - 有沒有給 `-y`、`-n`、`-stdin`、`-nostdin`,以整個參數判定.命令列之雙引號內之文字是該參數之一部分,`-i "my -y clip.mp4"` 不算給了 `-y`;整個參數以引號包住者(`"-y"`)算.選項之值恰為這些文字時(例如檔名就叫 `-y`)會被當成旗標,檔名請寫成 `./-y`.
@@ -104,6 +105,13 @@ console.log('done')
 - `args` 與 `opt` 於呼叫當下取用,之後改動不影響該次執行.`opt` 只讀一般物件之自有屬性,無效或無法讀取之鍵用預設;給 `opt.debug` 為 `true` 時,`timeout`、`codeCmd`、`mode`、`cwd` 無效者輸出警告(`opt.funLog` 可換輸出函數).讀取時拋錯之 `timeout`、`codeCmd` 視為未給,不警告;`mode`、`cwd` 者警告.`codeCmd` 為空字串視為未給.
 
 ## Breaking changes
+
+晚於 1.0.99 之版本:
+
+| 項目 | 改前 | 改後 | 使用端怎麼改 |
+| --- | --- | --- | --- |
+| 陣列 `args` 未給 `-y` 與 `-n`、ffmpeg 沒有任何輸出(`-loglevel` 為 `quiet`、`panic`),而末個參數之檔案被占用或無權限致讀不到其狀態 | resolve 空字串 | 重試約 1 秒;讀到者照常判定,仍讀不到者以 `the output file can not be checked, so whether it was written is unknown: …` reject | 要覆寫者給 `-y`,要保留既有檔者給 `-n` |
+| 取不到 `ffmpeg.exe`,而錯誤沒有訊息或不是 Error | 說明為空、`undefined` 或 `[object Object]` | 取其原因、各項錯誤或內容之文字;皆無者為 `unknown error` | 不需改動 |
 
 晚於 1.0.98 之版本:
 

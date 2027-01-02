@@ -19,3 +19,4 @@
 | 2027-01-01 | 處置 | #9 | wsemi 1.9.134 起公開 `arrLength`,本套件已改用並移除自寫之 `isLengthOk` | `src/WFfmpeg.mjs` 之 `readArgs`;`sgud/rule/rulebook.md` R-INPUT-01 規則 7 |
 | 2027-01-01 | 自有套件 | wsemi(`fsEnsureBins` 之 `rejectText`) | #10 低。多行之說明(`E_HTTP`、`E_SIZE_MISMATCH` 之提示列)併為一行,呼叫端轉交字串時分行資訊消失.建議保留換行,或另供多行版本.本套件照用(文字內容不變) | `src/rejectOfBins.mjs`;`test/unit-rejectOfBins.test.mjs` |
 | 2027-01-01 | 處置 | #10 | 不採:`rejectText` 供放進單列訊息;要分行說明者讀 `WFfmpeg.ensureBins()` 所拒絕之 Error | README〈Breaking changes〉 |
+| 2027-01-02 | 處置 | #11 | 已修(晚於 1.0.99):取末個引數之狀態時,讀不到(被占用、無權限)與不存在分開,重試後仍不明即 reject;取不到 `ffmpeg.exe` 之說明改用 wsemi `getErrorMessage` | `src/WFfmpeg.mjs` 之 `fileStamp`、`readStamp`;`src/rejectOfBins.mjs`;帳本 R-EXISTS-01、R-REJECT-01 |

@@ -10,6 +10,7 @@
 - 晚於 1.0.96 起: `args` 與 `opt` 於呼叫當下檢測並取副本,無效之 `args` 於取得執行檔前以固定訊息 reject(R-INPUT-01);陣列引數自動加 `-nostdin`,輸出檔已存在而未給 `-y`、`-n` 者以固定訊息 reject(R-EXISTS-01).
 - 晚於 1.0.97 起(fa1926,2026-12-31): 命令列字串之旗標以整個引數判定(引號內之 `-y` 不算);回報不實 `length` 之代理物件、`exec` 模式之元素含換行者,於取得執行檔前 reject;依賴 wsemi `^1.9.132`.主控驗收時補:准許 ffmpeg 詢問者(字串而沒有 `-nostdin`、陣列而有 `-stdin`),輸出檔已存在亦以固定訊息 reject.
 - 晚於 1.0.98 起: 子行程之工作目錄於呼叫當下定案(`opt.cwd` 可指定,相對者以呼叫當下為準),末個引數之輸出檔檢查以同一目錄解析(R-CWD-01);陣列引數之長度改以 wsemi `arrLength` 判定;取不到 `ffmpeg.exe` 之 reject 字串改由 wsemi 之 `rejectText` 組成(R-REJECT-01);依賴 wsemi `^1.9.135`.
+- 晚於 1.0.99 起: 沒有任何輸出時之輸出檔檢查,把讀不到狀態與不存在分開,讀不到者重試後仍不明即以另一固定訊息 reject(R-EXISTS-01 規則 2a);取不到 `ffmpeg.exe` 而沒有 `rejectText` 者之說明改由 wsemi `getErrorMessage` 取(R-REJECT-01);依賴 wsemi `^1.9.138`.
 - 驗證(fa1926 與主控驗收,2026-12-31): 准許詢問之兩種給法於 5 種 loglevel 以真實 ffmpeg 核對;新舊對拍一般輸入 5,378 筆 0 不同;mutcheck 85 項,殺 81、等價 4.
 - 規則: `sgud/rule/rulebook.md` R-INPUT-01、R-EXISTS-01、R-CWD-01、R-REJECT-01.
 - 測試: `test/WFfmpeg.test.mjs`(真實 ffmpeg,經本機鏡像離線取得,不連外網;非 Windows 時只跑固定訊息之 reject 一案,其餘為 pending)、`test/unit-WFfmpegInput.test.mjs`(以替身取代啟動)、`test/unit-cwd.test.mjs`(子行程中呼叫後立即切換工作目錄,子行程為 `test/tools/lateChdirChild.mjs`)、`test/unit-rejectOfBins.test.mjs`.共用之離線供檔在 `test/tools/localBins.mjs`.
@@ -29,6 +30,11 @@
 - 已知限制: 見 R-BIN-EXE-01〈已知限制〉.
 
 ## 最近一輪
+
+### fw2151(2027-01-02,晚於 1.0.99)
+
+- 輸出檔狀態之「讀不到」與「不存在」分開、取不到執行檔之說明改用 `getErrorMessage` 二項;全套 82 通過、0 失敗;新增之 2 案對改前之 `src` 皆紅.輸出檔狀態之新舊對拍 12,000 種組合,不同 478,皆為曾讀不到者;`args` 與 `opt` 之有效、無效與讀取即拋錯之值 7,194 筆全同;機械變異 68 項,補案後全殺.
+- 未驗: 真的被占用或無權限之輸出檔(以替身丟錯誤碼代之).
 
 ### ip2096(2027-01-01)
 

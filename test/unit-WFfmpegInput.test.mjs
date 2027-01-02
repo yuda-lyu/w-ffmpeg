@@ -12,6 +12,7 @@ let MSG_ARGS = 'invalid args: must be a non-empty array or a non-empty string'
 let MSG_NUL = 'invalid args: must not contain a NUL character'
 let MSG_SPACE = `invalid args: must be an array with one element per argument, or be given with opt.mode 'exec' when it is a string containing whitespace`
 let MSG_EXISTS = 'the output file already exists and was not written: give -y to overwrite it, or -n to keep it'
+let MSG_UNSURE = 'the output file can not be checked, so whether it was written is unknown: give -y to overwrite it, or -n to keep it'
 
 
 //本檔以替身取代ffmpeg.exe之啟動, 驗交給它之引數、選項與其輸出之判讀(規則帳本R-INPUT-01、R-EXISTS-01); 替身不寫檔、不讀stdin、不受逾時終止, 該三者於WFfmpeg.test.mjs以真的ffmpeg.exe驗
@@ -558,6 +559,109 @@ describe('unit-WFfmpegInput (pending on other systems: WFfmpeg only runs on Wind
                 },
             }
             assert.deepEqual(await settle(WFfmpeg(['-i', 'in.mp4', fp])), { state: 'resolve', msg: '' }, name)
+        }
+    })
+
+    //fs.statSync以替身依序得錯誤碼: 被占用與無權限之檔案無法於各機器穩定造出; 檔案本身與其改寫、刪除為真; 重試前之等待只記錄其毫秒數而不真的等
+    it('should tell an output file that can not be checked apart from one that does not exist (R-EXISTS-01)', async function() {
+        let fp = path.join(bins.fdt, 'unreadable.mp3')
+        let args = ['-i', 'in.mp4', fp]
+        let write = (text, time) => {
+            fs.writeFileSync(fp, text)
+            fs.utimesSync(fp, time, time)
+        }
+
+        //run, 輸出檔之狀態依序得所列之錯誤碼, null為照實讀取, 用完者沿用最後一個; before為啟動前, after為啟動後; 回傳落定結果、啟動前後各讀幾次、啟動幾次
+        let statSync = fs.statSync
+        let setTimeoutReal = globalThis.setTimeout
+        let waits = [] //最近一次執行中, 各次讀不到之後所等之毫秒數
+        let run = async ({ before = [null], after = [null], act = '', give = args, ...rest }) => {
+            write('OLD', new Date('2026-01-01T00:00:00Z'))
+            calls = []
+            out = {
+                ...rest,
+                get code() {
+                    if (act === 'write') {
+                        write('NEW', new Date('2026-01-02T00:00:00Z'))
+                    }
+                    if (act === 'delete') {
+                        fs.rmSync(fp)
+                    }
+                    return 0
+                },
+            }
+            let n = { before: 0, after: 0 }
+            let bFailed = false //剛讀不到, 其後同一輪內之計時器即為重試前之等待, 他處之計時器照舊
+            waits = []
+            globalThis.setTimeout = (fn, ms, ...others) => {
+                if (bFailed) {
+                    waits.push(ms)
+                    ms = 0
+                }
+                return setTimeoutReal(fn, ms, ...others)
+            }
+            fs.statSync = (p, ...others) => {
+                if (p !== fp) {
+                    return statSync(p, ...others)
+                }
+                let when = calls.length === 0 ? 'before' : 'after'
+                let codes = when === 'before' ? before : after
+                let code = codes[Math.min(n[when], codes.length - 1)]
+                n[when]++
+                if (code !== null) {
+                    bFailed = true
+                    setImmediate(() => {
+                        bFailed = false
+                    })
+                    throw Object.assign(new Error('stat'), { code })
+                }
+                return statSync(p, ...others)
+            }
+            try {
+                let r = await settle(WFfmpeg(give))
+                return [r.state, r.msg, n.before, n.after, calls.length]
+            }
+            finally {
+                fs.statSync = statSync
+                globalThis.setTimeout = setTimeoutReal
+            }
+        }
+
+        for (let code of ['EBUSY', 'EACCES', 'EPERM']) {
+
+            //先讀不到而後讀得到: 照讀到者判定
+            assert.deepEqual(await run({ before: [code, null] }), ['reject', MSG_EXISTS, 2, 1, 1], code)
+            assert.deepEqual(await run({ after: [code, null] }), ['reject', MSG_EXISTS, 1, 2, 1], code)
+            assert.deepEqual(await run({ before: [code, null], after: [code, null], act: 'write' }), ['resolve', '', 2, 2, 1], code)
+
+            //一直讀不到: 各讀5次為止, 間隔合計1秒, 不知是否寫入, 不當成成功
+            assert.deepEqual(await run({ before: [code] }), ['reject', MSG_UNSURE, 5, 1, 1], code)
+            assert.deepEqual(waits, [100, 200, 300, 400], code)
+            assert.deepEqual(await run({ after: [code] }), ['reject', MSG_UNSURE, 1, 5, 1], code)
+            assert.deepEqual(waits, [100, 200, 300, 400], code)
+        }
+
+        //第5次才讀得到; 前後皆一直讀不到; 已寫入而讀不到者亦不知是否寫入
+        let busy4 = ['EBUSY', 'EBUSY', 'EBUSY', 'EBUSY', null]
+        assert.deepEqual(await run({ before: busy4, after: busy4 }), ['reject', MSG_EXISTS, 5, 5, 1])
+        assert.deepEqual(await run({ before: ['EBUSY'], after: ['EBUSY'] }), ['reject', MSG_UNSURE, 5, 5, 1])
+        assert.deepEqual(await run({ before: ['EBUSY'], act: 'write' }), ['reject', MSG_UNSURE, 5, 1, 1])
+
+        //不存在: 不重試, 執行前不存在者執行後不再讀; 執行後不存在者沒有舊檔會被誤認
+        for (let code of ['ENOENT', 'ENOTDIR']) {
+            assert.deepEqual(await run({ before: [code] }), ['resolve', '', 1, 0, 1], code)
+            assert.deepEqual(waits, [], code)
+            assert.deepEqual(await run({ before: ['EBUSY', code] }), ['resolve', '', 2, 0, 1], code)
+            assert.deepEqual(await run({ after: [code] }), ['resolve', '', 1, 1, 1], code)
+        }
+        assert.deepEqual(await run({ act: 'delete' }), ['resolve', '', 1, 1, 1])
+        assert.deepEqual(await run({ before: ['EBUSY'], act: 'delete' }), ['resolve', '', 5, 1, 1])
+
+        //ffmpeg有輸出者依其輸出判定, 執行後不讀; 給-y或-n者、字串者執行前後皆不讀
+        assert.deepEqual(await run({ before: ['EBUSY', null], stderr: 'done' }), ['resolve', 'done', 2, 0, 1])
+        assert.deepEqual(await run({ before: ['EBUSY', null], stderr: `File '${fp}' already exists. Exiting.` }), ['reject', MSG_EXISTS, 2, 0, 1])
+        for (let give of [['-y', ...args], ['-n', ...args], '-version']) {
+            assert.deepEqual(await run({ before: ['EBUSY'], after: ['EBUSY'], give }), ['resolve', '', 0, 0, 1])
         }
     })
 
